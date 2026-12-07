@@ -28,6 +28,8 @@ object Bridge {
     private const val EXTRA_PITCH_ON = "cfg_pitch_on"
     private const val EXTRA_PITCH_SEMI = "cfg_pitch_semitones"
     private const val EXTRA_RECORD = "cfg_record"
+    private const val EXTRA_SHELL_CAPTURE = "cfg_shell_capture"
+    private const val EXTRA_INJECT_CALL = "cfg_inject_call"
 
     private const val ST_RUNNING = "st_running"
     private const val ST_BUS_AVAILABLE = "st_bus_available"
@@ -53,6 +55,8 @@ object Bridge {
         putExtra(EXTRA_PITCH_ON, config.pitchEnabled)
         putExtra(EXTRA_PITCH_SEMI, config.pitchSemitones)
         putExtra(EXTRA_RECORD, config.recordEnabled)
+        putExtra(EXTRA_SHELL_CAPTURE, config.useShellCapture)
+        putExtra(EXTRA_INJECT_CALL, config.injectToCall)
     }
 
     fun readConfig(intent: Intent): EngineConfig = EngineConfig(
@@ -66,6 +70,8 @@ object Bridge {
         pitchEnabled = intent.getBooleanExtra(EXTRA_PITCH_ON, false),
         pitchSemitones = intent.getFloatExtra(EXTRA_PITCH_SEMI, 0f),
         recordEnabled = intent.getBooleanExtra(EXTRA_RECORD, false),
+        useShellCapture = intent.getBooleanExtra(EXTRA_SHELL_CAPTURE, false),
+        injectToCall = intent.getBooleanExtra(EXTRA_INJECT_CALL, false),
     )
 
     fun putStatus(intent: Intent, status: EngineStatus): Intent = intent.apply {
