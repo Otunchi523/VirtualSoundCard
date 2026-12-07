@@ -18,9 +18,16 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
 import com.vsoundcard.app.Bridge
 import com.vsoundcard.app.MainActivity
+import com.vsoundcard.app.Prefs
 import com.vsoundcard.app.R
 import com.vsoundcard.app.audio.AudioEngine
+import com.vsoundcard.app.audio.EngineConfig
+import com.vsoundcard.app.audio.EngineSources
 import com.vsoundcard.app.audio.EngineStatus
+import com.vsoundcard.app.shell.ShizukuBridge
+import rikka.shizuku.ShizukuRemoteProcess
+import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * Foreground service that owns the capture session.
@@ -42,9 +49,13 @@ class CaptureService : Service() {
     }
 
     private lateinit var engine: AudioEngine
+    private lateinit var shizuku: ShizukuBridge
     private val mainHandler = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var started = false
+    private var config: EngineConfig = EngineConfig()
+    private var shellCapture: ShizukuRemoteProcess? = null
+    private var shellInjection: ShizukuRemoteProcess? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -57,6 +68,8 @@ class CaptureService : Service() {
         super.onCreate()
         createNotificationChannel()
         engine = AudioEngine(this, ::appendLog) { status -> publishStatus(status) }
+        shizuku = ShizukuBridge(this, ::appendLog)
+        config = Prefs.read(this)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -77,7 +90,8 @@ class CaptureService : Service() {
             Bridge.ACTION_START -> handleStart(intent)
 
             Bridge.ACTION_UPDATE -> {
-                engine.updateConfig(Bridge.readConfig(intent))
+                config = Bridge.readConfig(intent)
+                engine.updateConfig(config)
                 publishStatus()
             }
 
@@ -108,14 +122,53 @@ class CaptureService : Service() {
         projection = token
         runCatching { token.registerCallback(projectionCallback, mainHandler) }
         started = true
-        engine.start(token)
+        engine.start(buildSources(token))
         updateNotification(getString(R.string.status_running))
         publishStatus()
+    }
+
+    /**
+     * Wires the optional Shizuku channels: a privileged shell recorder that can
+     * tap the system mix beyond what the app itself may capture, and a sink that
+     * feeds the call uplink.
+     */
+    private fun buildSources(token: MediaProjection): EngineSources {
+        var shellStream: InputStream? = null
+        if (config.useShellCapture) {
+            val process = shizuku.startShellCapture()
+            if (process != null) {
+                shellCapture = process
+                shellStream = process.inputStream
+            } else {
+                appendLog("shell 内录不可用，回退到授权内录")
+            }
+        }
+
+        var sink: OutputStream? = null
+        if (config.injectToCall) {
+            val process = shizuku.startShellInjection()
+            if (process != null) {
+                shellInjection = process
+                sink = process.outputStream
+            } else {
+                appendLog("通话注入不可用")
+            }
+        }
+
+        return EngineSources(
+            projection = token,
+            shellSystemStream = shellStream,
+            uplinkSink = sink
+        )
     }
 
     private fun stopEverything() {
         started = false
         engine.stop()
+        runCatching { shellCapture?.destroy() }
+        shellCapture = null
+        runCatching { shellInjection?.destroy() }
+        shellInjection = null
         projection?.let { runCatching { it.unregisterCallback(projectionCallback) } }
         projection = null
         publishStatus()
