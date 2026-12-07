@@ -35,6 +35,23 @@
 
         <TextView
             style="@style/SectionTitle"
+            android:text="@string/section_scenario" />
+
+        <Spinner
+            android:id="@+id/spinScenario"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvPipeline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:textSize="12sp" />
+
+        <TextView
+            style="@style/SectionTitle"
             android:text="@string/section_routing" />
 
         <androidx.appcompat.widget.SwitchCompat
@@ -129,6 +146,164 @@
 
         <TextView
             style="@style/SectionTitle"
+            android:text="@string/section_v2" />
+
+        <TextView
+            android:id="@+id/tvP0"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP0"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP4"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP4"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP5"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP5"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP6"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP6"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP7"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP7"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP8"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP8"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP9"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP9"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP10"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP10"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP11"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP11"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP12"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP12"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvP13"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP13"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            style="@style/SectionTitle"
             android:text="@string/section_recording" />
 
         <Button
@@ -136,16 +311,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/action_start_recording" />
-
-        <TextView
-            style="@style/SectionTitle"
-            android:text="@string/section_about" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/about_capability"
-            android:textSize="12sp" />
 
         <TextView
             style="@style/SectionTitle"
@@ -181,6 +346,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/action_diagnostics" />
+
+        <TextView
+            style="@style/SectionTitle"
+            android:text="@string/section_about" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/about_capability"
+            android:textSize="12sp" />
 
         <TextView
             style="@style/SectionTitle"
