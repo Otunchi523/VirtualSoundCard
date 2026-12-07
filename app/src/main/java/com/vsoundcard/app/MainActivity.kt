@@ -18,11 +18,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.vsoundcard.app.audio.EngineConfig
 import com.vsoundcard.app.audio.EngineStatus
+import com.vsoundcard.app.audio.V2Params
 import com.vsoundcard.app.media.ProjectionActivity
 import com.vsoundcard.app.service.CaptureService
 import com.vsoundcard.app.shell.ShizukuBridge
 import com.vsoundcard.app.databinding.ActivityMainBinding
 import rikka.shizuku.Shizuku
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,6 +37,17 @@ class MainActivity : AppCompatActivity() {
     private val logs = ArrayDeque<String>()
     private var updatingUi = false
     private var monitorDevices: List<AudioDeviceInfo> = emptyList()
+
+    private val scenarioLabels = listOf(
+        R.string.scenario_generic,
+        R.string.scenario_douyin,
+        R.string.scenario_channels
+    )
+    private val scenarioValues = listOf(
+        EngineConfig.SCENARIO_GENERIC,
+        EngineConfig.SCENARIO_DOUYIN,
+        EngineConfig.SCENARIO_CHANNELS
+    )
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -86,9 +99,11 @@ class MainActivity : AppCompatActivity() {
 
         restoreConfig()
         wireControls()
+        bindV2Params()
         renderStatus()
         renderDevices()
         renderShizuku()
+        renderScenario()
 
         ContextCompat.registerReceiver(
             this,
@@ -123,6 +138,14 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ wiring
 
     private fun wireControls() {
+        val scenarioAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            scenarioLabels.map { getString(it) }
+        )
+        scenarioAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        binding.spinScenario.adapter = scenarioAdapter
+
         binding.btnToggle.setOnClickListener {
             if (status.running) {
                 sendServiceCommand(Bridge.ACTION_STOP)
@@ -208,6 +231,17 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
+        binding.spinScenario.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                if (updatingUi) return
+                val scenario = scenarioValues.getOrElse(position) { EngineConfig.SCENARIO_GENERIC }
+                if (scenario == config.scenario) return
+                applyScenario(scenario)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
         binding.btnRecord.setOnClickListener {
             val enabled = !config.recordEnabled
             config = config.copy(recordEnabled = enabled)
@@ -278,6 +312,77 @@ class MainActivity : AppCompatActivity() {
         updatingUi = false
     }
 
+    /**
+     * 切换直播场景。直播场景的链路是
+     * 外接麦克风 → 代码处理 → 虚拟声卡 → 直播伴侣 → 平台，
+     * 因此默认关掉系统内录（避免把直播伴侣的播放声混回来）与扬声器监听（避免啸叫），
+     * 并打开虚拟总线发布。
+     */
+    private fun applyScenario(scenario: String) {
+        config = if (EngineConfig.isLiveScenario(scenario)) {
+            config.copy(
+                scenario = scenario,
+                captureSystem = false,
+                monitorEnabled = false,
+                publishToBus = true,
+                captureMic = true,
+                pitchEnabled = false
+            )
+        } else {
+            config.copy(
+                scenario = scenario,
+                captureSystem = true,
+                monitorEnabled = true,
+                publishToBus = false
+            )
+        }
+        pushConfig()
+        renderRouting()
+        renderScenario()
+        appendLog(
+            if (EngineConfig.isLiveScenario(scenario)) {
+                "已切换到直播场景：外接麦克风 → V2 处理 → 虚拟声卡 → 直播伴侣 → 平台"
+            } else {
+                "已切换到通用模式"
+            }
+        )
+    }
+
+    private fun renderScenario() {
+        updatingUi = true
+        val index = scenarioValues.indexOf(config.scenario).let { if (it < 0) 0 else it }
+        binding.spinScenario.setSelection(index, false)
+        updatingUi = false
+
+        val live = EngineConfig.isLiveScenario(config.scenario)
+        binding.tvPipeline.setText(
+            when (config.scenario) {
+                EngineConfig.SCENARIO_DOUYIN -> R.string.pipeline_douyin
+                EngineConfig.SCENARIO_CHANNELS -> R.string.pipeline_channels
+                else -> R.string.pipeline_generic
+            }
+        )
+        setV2Enabled(live)
+    }
+
+    /** V2 参数区只在直播场景下可用。 */
+    private fun setV2Enabled(enabled: Boolean) {
+        val labels = v2LabelViews()
+        val bars = v2SeekBars()
+        labels.forEach { it.isEnabled = enabled }
+        bars.forEach { it.isEnabled = enabled }
+    }
+
+    private fun renderRouting() {
+        updatingUi = true
+        binding.swCaptureSystem.isChecked = config.captureSystem
+        binding.swCaptureMic.isChecked = config.captureMic
+        binding.swPublishBus.isChecked = config.publishToBus
+        binding.swMonitor.isChecked = config.monitorEnabled
+        binding.swPitch.isChecked = config.pitchEnabled
+        updatingUi = false
+    }
+
     private fun renderStatus() {
         val state = when {
             status.running && status.recording -> getString(R.string.status_recording)
@@ -294,6 +399,9 @@ class MainActivity : AppCompatActivity() {
             add(getString(R.string.detail_bus, if (status.busAvailable) "可用" else "不可用"))
             add(getString(R.string.detail_publish, if (status.publishing) "开" else "关"))
             add(getString(R.string.detail_monitor, if (status.monitorActive) "开" else "关"))
+            if (EngineConfig.isLiveScenario(config.scenario)) {
+                add(getString(R.string.detail_v2, status.v2Gain, status.v2Duck))
+            }
             if (status.lastError.isNotEmpty()) add(getString(R.string.detail_error, status.lastError))
             if (status.recordedPath.isNotEmpty()) add(getString(R.string.detail_record, status.recordedPath))
         }
@@ -362,5 +470,92 @@ class MainActivity : AppCompatActivity() {
         override fun onProgressChanged(seekBar: android.widget.SeekBar, progress: Int, fromUser: Boolean) = Unit
         override fun onStartTrackingTouch(seekBar: android.widget.SeekBar) = Unit
         override fun onStopTrackingTouch(seekBar: android.widget.SeekBar) = Unit
+    }
+
+    // ------------------------------------------------------------ V2 参数
+
+    private data class V2Spec(
+        val labelRes: Int,
+        val min: Int,
+        val max: Int,
+        val scale: Float,
+        val decimals: Int,
+        val unit: String,
+        val read: (V2Params) -> Float,
+        val apply: (V2Params, Float) -> V2Params
+    )
+
+    /** 与 douyin_v2_engine.V2Params 的字段、默认值一一对应。 */
+    private val v2Specs = listOf(
+        V2Spec(R.string.v2_hp, 20, 400, 1f, 0, " Hz",
+            { it.highpassCutoffHz }, { p, v -> p.copy(highpassCutoffHz = v) }),
+        V2Spec(R.string.v2_voice_gain, 0, 400, 0.01f, 2, "",
+            { it.voiceGain }, { p, v -> p.copy(voiceGain = v) }),
+        V2Spec(R.string.v2_noise_threshold, 0, 200, 0.001f, 3, "",
+            { it.noiseThreshold }, { p, v -> p.copy(noiseThreshold = v) }),
+        V2Spec(R.string.v2_noise_attenuation, 0, 100, 0.01f, 2, "",
+            { it.noiseAttenuation }, { p, v -> p.copy(noiseAttenuation = v) }),
+        V2Spec(R.string.v2_output_limit, 50, 200, 0.01f, 2, "",
+            { it.outputLimit }, { p, v -> p.copy(outputLimit = v) }),
+        V2Spec(R.string.v2_low_gain, 0, 100, 0.01f, 2, "",
+            { it.lowWaveGain }, { p, v -> p.copy(lowWaveGain = v) }),
+        V2Spec(R.string.v2_low_hz, 1, 200, 1f, 0, " Hz",
+            { it.lowWaveHz }, { p, v -> p.copy(lowWaveHz = v) }),
+        V2Spec(R.string.v2_ultra_gain, 0, 200, 0.01f, 2, "",
+            { it.ultraWaveGain }, { p, v -> p.copy(ultraWaveGain = v) }),
+        V2Spec(R.string.v2_ultra_hz, 1, 100, 1f, 0, " Hz",
+            { it.ultraWaveHz }, { p, v -> p.copy(ultraWaveHz = v) }),
+        V2Spec(R.string.v2_duck, 0, 100, 0.01f, 2, "",
+            { it.toneDuckWhenVoice }, { p, v -> p.copy(toneDuckWhenVoice = v) }),
+        V2Spec(R.string.v2_attack, 0, 500, 0.001f, 3, "",
+            { it.gainAttackSmooth }, { p, v -> p.copy(gainAttackSmooth = v) }),
+        V2Spec(R.string.v2_release, 0, 500, 0.001f, 3, "",
+            { it.gainReleaseSmooth }, { p, v -> p.copy(gainReleaseSmooth = v) }),
+        V2Spec(R.string.v2_duck_down, 0, 500, 0.001f, 3, "",
+            { it.duckDownSmooth }, { p, v -> p.copy(duckDownSmooth = v) }),
+        V2Spec(R.string.v2_duck_recover, 0, 500, 0.001f, 3, "",
+            { it.duckRecoverSmooth }, { p, v -> p.copy(duckRecoverSmooth = v) })
+    )
+
+    private fun v2LabelViews() = listOf(
+        binding.tvP0, binding.tvP1, binding.tvP2, binding.tvP3, binding.tvP4,
+        binding.tvP5, binding.tvP6, binding.tvP7, binding.tvP8, binding.tvP9,
+        binding.tvP10, binding.tvP11, binding.tvP12, binding.tvP13
+    )
+
+    private fun v2SeekBars() = listOf(
+        binding.sbP0, binding.sbP1, binding.sbP2, binding.sbP3, binding.sbP4,
+        binding.sbP5, binding.sbP6, binding.sbP7, binding.sbP8, binding.sbP9,
+        binding.sbP10, binding.sbP11, binding.sbP12, binding.sbP13
+    )
+
+    private fun bindV2Params() {
+        val labels = v2LabelViews()
+        val bars = v2SeekBars()
+        var params = Prefs.readV2(this)
+        v2Specs.forEachIndexed { index, spec ->
+            val label = labels[index]
+            val bar = bars[index]
+            bar.min = 0
+            bar.max = spec.max - spec.min
+            val value = spec.read(params)
+            bar.progress = ((value / spec.scale).toInt() - spec.min).coerceIn(0, bar.max)
+            label.text = formatV2(spec, value)
+            bar.setOnSeekBarChangeListener(object : SimpleSeekBarListener() {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val next = (progress + spec.min) * spec.scale
+                    params = spec.apply(params, next)
+                    label.text = formatV2(spec, next)
+                    Prefs.writeV2(this@MainActivity, params)
+                    pushConfig()
+                }
+            })
+        }
+    }
+
+    private fun formatV2(spec: V2Spec, value: Float): String {
+        val number = String.format(Locale.US, "%.${spec.decimals}f", value)
+        return "${getString(spec.labelRes)} $number${spec.unit}"
     }
 }
