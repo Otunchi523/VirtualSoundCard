@@ -18,6 +18,7 @@
     <string name="section_routing">输入与路由</string>
     <string name="section_mixing">混音</string>
     <string name="section_recording">录音</string>
+    <string name="section_shizuku">Shizuku 增强（免 root 的 shell 权限）</string>
     <string name="section_log">运行日志</string>
     <string name="section_about">能力边界</string>
 
@@ -55,7 +56,12 @@
 
     <string name="error_mic_permission">需要麦克风权限才能采集人声</string>
 
+    <string name="opt_shell_capture">用 shell 权限内录系统声音（Shizuku）</string>
+    <string name="opt_call_injection">把混合音频注入蜂窝通话（Shizuku）</string>
+    <string name="action_request_shizuku">请求 Shizuku 授权</string>
+    <string name="action_diagnostics">运行音频策略诊断（dumpsys）</string>
+
     <string name="about_capability">非 root 下 Android 不允许一个 App 替换另一个 App 的麦克风输入。本 App 提供的是：系统播放声的合法内录、麦克风变声、可被协作 App 消费的系统虚拟总线，以及本地混音录音。要让微信 / Discord 直接把本 App 当麦克风，仍需目标 App 自身支持内录通道。</string>
-    <string name="about_shizuku_detected">已检测到 Shizuku：可在 v2 中解锁 shell 权限级音频总线与通话注入。</string>
+    <string name="about_shizuku_detected">Shizuku 已就绪：可以启用 shell 内录与通话注入。</string>
     <string name="about_shizuku_missing">未检测到 Shizuku：当前为纯公开 API 模式。若需要 shell 权限增强，可安装 Shizuku 后再授权本 App。</string>
 </resources>
