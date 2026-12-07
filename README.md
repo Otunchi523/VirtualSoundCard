@@ -106,8 +106,7 @@ app/src/main/java/com/vsoundcard/app/
 │   ├── AudioEngine.kt           # 引擎：采集 → 混音 → 总线/监听/录音
 │   ├── EngineConfig.kt          # 配置与状态模型
 │   ├── WsolaTimeStretch.kt      # WSOLA 时域伸缩（保音高）
-│   ├── LinearResampler.kt       # 线性重采样
-│   ├── PitchShifter.kt          # 变声器（伸缩 + 重采样）
+│   ├── PitchShifter.kt          # 变声器（伸缩 + 重采样），内含 LinearResampler
 │   ├── PcmRingBuffer.kt         # 采集线程与混音线程之间的缓冲
 │   └── WavWriter.kt             # PCM → WAV
 ├── media/ProjectionActivity.kt  # 申请 MediaProjection 授权
