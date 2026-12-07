@@ -83,6 +83,10 @@ class AudioEngine(
     private val sysRing = PcmRingBuffer(1 shl 13)
     private val shifter = PitchShifter()
 
+    /** 直播场景的 V2 处理链（高通 → 噪声门 → 背景音 → 反相 → 限幅）。 */
+    private var v2Processor: DouyinV2Processor? = null
+    private var v2Params: V2Params = V2Params.defaults()
+
     @Volatile
     private var running = false
     private var micThread: Thread? = null
@@ -211,6 +215,15 @@ class AudioEngine(
         if (newConfig.recordEnabled != previous.recordEnabled) {
             if (newConfig.recordEnabled) startRecording() else stopRecording()
         }
+        if (!EngineConfig.isLiveScenario(newConfig.scenario)) {
+            v2Processor = null
+        }
+    }
+
+    /** 更新直播链路的参数（高通、噪声门、背景音、平滑等）。 */
+    fun updateV2Params(params: V2Params) {
+        v2Params = params
+        v2Processor?.updateParams(params)
     }
 
     // ---------------------------------------------------------------- recording
@@ -551,8 +564,10 @@ class AudioEngine(
         val sysBuf = FloatArray(CHUNK * 2)
         val mixBuf = FloatArray(CHUNK * 2)
         val pitchedBuf = FloatArray(CHUNK)
+        val v2Out = FloatArray(CHUNK * 2)
         val outShorts = ShortArray(CHUNK * 2)
         val outBytes = ByteArray(CHUNK * 4)
+        var statusCounter = 0
         while (running) {
             val micReady = config.captureMic
             val sysReady = config.captureSystem
@@ -570,14 +585,37 @@ class AudioEngine(
                 mic = pitchedBuf
             }
 
+            // 直播场景：外接麦克风 -> 代码处理(V2) -> 虚拟声卡
+            val live = EngineConfig.isLiveScenario(config.scenario) && micReady
+            var processor: DouyinV2Processor? = null
+            if (live) {
+                processor = v2Processor
+                if (processor == null || processor.params.sampleRate != sampleRate) {
+                    processor = DouyinV2Processor(sampleRate)
+                    processor.updateParams(v2Params.copy(sampleRate = sampleRate))
+                    v2Processor = processor
+                }
+                processor.process(mic, CHUNK, v2Out)
+            }
+
             val sysGain = config.systemGain
             val micGain = config.micGain
             for (i in 0 until CHUNK) {
-                val mv = if (micReady) mic[i] * micGain else 0f
+                val micLeft: Float
+                val micRight: Float
+                if (live) {
+                    // V2 链路的左右声道互为反相，必须按声道叠加，不能混成单声道。
+                    micLeft = v2Out[2 * i] * micGain
+                    micRight = v2Out[2 * i + 1] * micGain
+                } else {
+                    val mv = if (micReady) mic[i] * micGain else 0f
+                    micLeft = mv
+                    micRight = mv
+                }
                 val left = if (sysReady) sysBuf[2 * i] * sysGain else 0f
                 val right = if (sysReady) sysBuf[2 * i + 1] * sysGain else 0f
-                mixBuf[2 * i] = (left + mv).coerceIn(-1f, 1f)
-                mixBuf[2 * i + 1] = (right + mv).coerceIn(-1f, 1f)
+                mixBuf[2 * i] = (left + micLeft).coerceIn(-1f, 1f)
+                mixBuf[2 * i + 1] = (right + micRight).coerceIn(-1f, 1f)
             }
             for (i in outShorts.indices) {
                 outShorts[i] = (mixBuf[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
@@ -597,6 +635,11 @@ class AudioEngine(
                     sink.write(outBytes, 0, outBytes.size)
                     sink.flush()
                 }
+            }
+
+            if (processor != null && ++statusCounter >= 16) {
+                statusCounter = 0
+                updateStatus(status.copy(v2Gain = processor.currentGain, v2Duck = processor.currentDuck))
             }
         }
     }
