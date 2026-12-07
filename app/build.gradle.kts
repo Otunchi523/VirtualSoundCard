@@ -51,5 +51,10 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("com.google.android.material:material:1.12.0")
 
+    // Shizuku gives us a shell uid without root. 12.2.0 is the last release that
+    // exposes Shizuku.newProcess(...) publicly; 13.x made it private.
+    implementation("dev.rikka.shizuku:api:12.2.0")
+    implementation("dev.rikka.shizuku:provider:12.2.0")
+
     testImplementation("junit:junit:4.13.2")
 }
