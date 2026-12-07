@@ -30,6 +30,7 @@ object Bridge {
     private const val EXTRA_RECORD = "cfg_record"
     private const val EXTRA_SHELL_CAPTURE = "cfg_shell_capture"
     private const val EXTRA_INJECT_CALL = "cfg_inject_call"
+    private const val EXTRA_SCENARIO = "cfg_scenario"
 
     private const val ST_RUNNING = "st_running"
     private const val ST_BUS_AVAILABLE = "st_bus_available"
@@ -43,6 +44,8 @@ object Bridge {
     private const val ST_RECORD_PATH = "st_record_path"
     private const val ST_RATE = "st_rate"
     private const val ST_ERROR = "st_error"
+    private const val ST_V2_GAIN = "st_v2_gain"
+    private const val ST_V2_DUCK = "st_v2_duck"
 
     fun putConfig(intent: Intent, config: EngineConfig): Intent = intent.apply {
         putExtra(EXTRA_CAPTURE_SYSTEM, config.captureSystem)
@@ -57,6 +60,7 @@ object Bridge {
         putExtra(EXTRA_RECORD, config.recordEnabled)
         putExtra(EXTRA_SHELL_CAPTURE, config.useShellCapture)
         putExtra(EXTRA_INJECT_CALL, config.injectToCall)
+        putExtra(EXTRA_SCENARIO, config.scenario)
     }
 
     fun readConfig(intent: Intent): EngineConfig = EngineConfig(
@@ -72,6 +76,7 @@ object Bridge {
         recordEnabled = intent.getBooleanExtra(EXTRA_RECORD, false),
         useShellCapture = intent.getBooleanExtra(EXTRA_SHELL_CAPTURE, false),
         injectToCall = intent.getBooleanExtra(EXTRA_INJECT_CALL, false),
+        scenario = intent.getStringExtra(EXTRA_SCENARIO) ?: EngineConfig.SCENARIO_GENERIC,
     )
 
     fun putStatus(intent: Intent, status: EngineStatus): Intent = intent.apply {
@@ -87,6 +92,8 @@ object Bridge {
         putExtra(ST_RECORD_PATH, status.recordedPath)
         putExtra(ST_RATE, status.sampleRate)
         putExtra(ST_ERROR, status.lastError)
+        putExtra(ST_V2_GAIN, status.v2Gain)
+        putExtra(ST_V2_DUCK, status.v2Duck)
     }
 
     fun readStatus(intent: Intent): EngineStatus = EngineStatus(
@@ -102,5 +109,7 @@ object Bridge {
         recordedPath = intent.getStringExtra(ST_RECORD_PATH).orEmpty(),
         sampleRate = intent.getIntExtra(ST_RATE, 0),
         lastError = intent.getStringExtra(ST_ERROR).orEmpty(),
+        v2Gain = intent.getFloatExtra(ST_V2_GAIN, 0f),
+        v2Duck = intent.getFloatExtra(ST_V2_DUCK, 1f),
     )
 }
