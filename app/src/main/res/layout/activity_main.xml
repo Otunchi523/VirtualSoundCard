@@ -148,11 +148,39 @@
             android:textSize="12sp" />
 
         <TextView
+            style="@style/SectionTitle"
+            android:text="@string/section_shizuku" />
+
+        <TextView
             android:id="@+id/tvShizuku"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnShizukuPermission"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_request_shizuku"
+            android:visibility="gone" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swShellCapture"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/opt_shell_capture" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swInjectCall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/opt_call_injection" />
+
+        <Button
+            android:id="@+id/btnDiagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_diagnostics" />
 
         <TextView
             style="@style/SectionTitle"
