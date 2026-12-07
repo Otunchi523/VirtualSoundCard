@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- Optional: lets the app ask Shizuku for a shell uid (no root). -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />
@@ -41,6 +44,15 @@
             android:name=".service.CaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Required so that Shizuku can hand this app a shell binder. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     </application>
 
