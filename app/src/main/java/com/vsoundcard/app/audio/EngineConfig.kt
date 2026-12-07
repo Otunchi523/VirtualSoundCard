@@ -21,9 +21,18 @@ data class EngineConfig(
     val useShellCapture: Boolean = false,
     /** Send the mixed stream into the call uplink (needs Shizuku and a call). */
     val injectToCall: Boolean = false,
+    /** 直播场景：generic / douyin / channels。 */
+    val scenario: String = SCENARIO_GENERIC,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
+        const val SCENARIO_GENERIC = "generic"
+        const val SCENARIO_DOUYIN = "douyin"
+        const val SCENARIO_CHANNELS = "channels"
+
+        /** 直播场景走 V2 处理链（外接麦克风 → 代码处理 → 虚拟声卡）。 */
+        fun isLiveScenario(scenario: String): Boolean =
+            scenario == SCENARIO_DOUYIN || scenario == SCENARIO_CHANNELS
     }
 }
 
@@ -51,4 +60,8 @@ data class EngineStatus(
     val recordedPath: String = "",
     val sampleRate: Int = 0,
     val lastError: String = "",
+    /** V2 链路当前的人声增益。 */
+    val v2Gain: Float = 0f,
+    /** V2 链路当前的背景音 duck 系数。 */
+    val v2Duck: Float = 1f,
 )
