@@ -15,8 +15,35 @@
     <string name="action_start_recording">开始录音</string>
     <string name="action_stop_recording">停止录音</string>
 
+    <string name="scenario_generic">通用模式</string>
+    <string name="scenario_douyin">抖音直播</string>
+    <string name="scenario_channels">视频号直播</string>
+
+    <string name="pipeline_generic">外接麦克风 → 变声/增益 → 虚拟声卡 → 监听 / 录音</string>
+    <string name="pipeline_douyin">外接麦克风 → 120Hz 高通 → RMS 噪声门/人声增益 → 背景音(0.15×75Hz + 0.90×25Hz, 说话时 duck) → L/R 反相矩阵 → 限幅 → 虚拟声卡 → 直播伴侣 → 平台</string>
+    <string name="pipeline_channels">外接麦克风 → 120Hz 高通 → RMS 噪声门/人声增益 → 背景音(0.15×75Hz + 0.90×25Hz, 说话时 duck) → L/R 反相矩阵 → 限幅 → 虚拟声卡 → 直播伴侣 → 平台</string>
+
+    <string name="v2_hp">高通截止频率</string>
+    <string name="v2_voice_gain">人声增益 voiceGain</string>
+    <string name="v2_noise_threshold">噪声门限 noiseThreshold</string>
+    <string name="v2_noise_attenuation">噪声衰减 noiseAttenuation</string>
+    <string name="v2_output_limit">输出限幅 outputLimit</string>
+    <string name="v2_low_gain">低频增益 lowWaveGain</string>
+    <string name="v2_low_hz">低频频率 lowWaveHz</string>
+    <string name="v2_ultra_gain">超低增益 ultraWaveGain</string>
+    <string name="v2_ultra_hz">超低频率 ultraWaveHz</string>
+    <string name="v2_duck">说话时 duck</string>
+    <string name="v2_attack">增益上升平滑 attack</string>
+    <string name="v2_release">增益下降平滑 release</string>
+    <string name="v2_duck_down">duck 下降平滑</string>
+    <string name="v2_duck_recover">duck 恢复平滑</string>
+
+    <string name="detail_v2">V2 链路：gain=%1$.3f duck=%2$.3f</string>
+
     <string name="section_routing">输入与路由</string>
     <string name="section_mixing">混音</string>
+    <string name="section_scenario">直播场景</string>
+    <string name="section_v2">V2 直播链路参数</string>
     <string name="section_recording">录音</string>
     <string name="section_shizuku">Shizuku 增强（免 root 的 shell 权限）</string>
     <string name="section_log">运行日志</string>
