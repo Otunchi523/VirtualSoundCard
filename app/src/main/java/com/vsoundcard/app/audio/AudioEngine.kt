@@ -76,6 +76,8 @@ class AudioEngine(
     private var writer: WavWriter? = null
     private var tempFile: File? = null
     private var projection: MediaProjection? = null
+    private var shellSystemStream: java.io.InputStream? = null
+    private var uplinkSink: java.io.OutputStream? = null
 
     private val micRing = PcmRingBuffer(1 shl 12)
     private val sysRing = PcmRingBuffer(1 shl 13)
@@ -85,6 +87,7 @@ class AudioEngine(
     private var running = false
     private var micThread: Thread? = null
     private var sysThread: Thread? = null
+    private var shellThread: Thread? = null
     private var mixThread: Thread? = null
     private var deviceCallback: AudioDeviceCallback? = null
 
@@ -96,25 +99,31 @@ class AudioEngine(
     private var recordStartedAt = 0L
 
     /** Starts the engine. The projection must already be active. */
-    fun start(projection: MediaProjection) {
+    fun start(sources: EngineSources) {
         if (running) return
 
-        this.projection = projection
+        this.projection = sources.projection
+        this.uplinkSink = sources.uplinkSink
+        this.shellSystemStream = sources.shellSystemStream
+
         sampleRate = RATE
         micRecord = createMicRecord(sampleRate)
-        sysRecord = createSystemRecord(sampleRate)
-        if ((micRecord == null || sysRecord == null) && sampleRate == RATE) {
-            log("48 kHz 不可用，切换到 44.1 kHz 重试")
-            releaseRecord(micRecord)
-            releaseRecord(sysRecord)
-            micRecord = null
-            sysRecord = null
-            sampleRate = FALLBACK_RATE
-            micRecord = createMicRecord(sampleRate)
+
+        if (shellSystemStream == null) {
             sysRecord = createSystemRecord(sampleRate)
+            if (sysRecord == null && sampleRate == RATE) {
+                log("48 kHz 不可用，切换到 44.1 kHz 重试")
+                releaseRecord(micRecord)
+                releaseRecord(sysRecord)
+                micRecord = null
+                sysRecord = null
+                sampleRate = FALLBACK_RATE
+                micRecord = createMicRecord(sampleRate)
+                sysRecord = createSystemRecord(sampleRate)
+            }
         }
 
-        if (micRecord == null && sysRecord == null) {
+        if (micRecord == null && sysRecord == null && shellSystemStream == null) {
             fail("无法打开任何音频输入（麦克风与系统总线都失败）")
             return
         }
@@ -124,6 +133,9 @@ class AudioEngine(
         refreshDevices()
         ensureMonitorTrack()
 
+        shellSystemStream?.let { stream ->
+            shellThread = Thread({ shellReaderLoop(stream) }, "vsc-shell-capture").apply { start() }
+        }
         sysRecord?.let {
             sysThread = Thread({ captureLoop("系统总线", it, sysRing, 2, false) }, "vsc-sys-capture").apply { start() }
         }
@@ -136,12 +148,16 @@ class AudioEngine(
             status.copy(
                 running = true,
                 micActive = micRecord != null,
-                systemActive = sysRecord != null,
+                systemActive = sysRecord != null || shellSystemStream != null,
                 sampleRate = sampleRate,
                 lastError = "",
             )
         )
-        log("引擎已启动（${sampleRate} Hz，麦克风=${micRecord != null}，系统总线=${sysRecord != null}）")
+        log(
+            "引擎已启动（${sampleRate} Hz，麦克风=${micRecord != null}，" +
+                "系统总线=${sysRecord != null || shellSystemStream != null}，" +
+                "shell 内录=${shellSystemStream != null}）"
+        )
     }
 
     fun stop() {
@@ -152,7 +168,13 @@ class AudioEngine(
         running = false
         micThread?.join(400); micThread = null
         sysThread?.join(400); sysThread = null
+        shellThread?.join(400); shellThread = null
         mixThread?.join(400); mixThread = null
+
+        runCatching { shellSystemStream?.close() }
+        shellSystemStream = null
+        runCatching { uplinkSink?.close() }
+        uplinkSink = null
 
         stopRecording()
 
@@ -492,12 +514,45 @@ class AudioEngine(
         }
     }
 
+    /**
+     * Reads raw 16 bit PCM from the privileged shell recorder and feeds the
+     * system mixer ring. The shell process runs as the `shell` uid, so it holds
+     * `CAPTURE_AUDIO_OUTPUT` and can tap streams that a normal app cannot see.
+     */
+    private fun shellReaderLoop(stream: java.io.InputStream) {
+        val bytes = ByteArray(4096 * 4)
+        val floats = FloatArray(4096 * 2)
+        try {
+            while (running) {
+                val read = stream.read(bytes)
+                if (read < 0) {
+                    log("shell 内录进程已退出")
+                    break
+                }
+                if (read == 0) {
+                    Thread.sleep(5)
+                    continue
+                }
+                val samples = read / 2
+                for (i in 0 until samples) {
+                    val low = bytes[2 * i].toInt() and 0xFF
+                    val high = bytes[2 * i + 1].toInt()
+                    floats[i] = ((high shl 8) or low).toShort() / 32768f
+                }
+                sysRing.write(floats, 0, samples)
+            }
+        } catch (e: Exception) {
+            if (running) log("shell 内录读取异常: ${e.message}")
+        }
+    }
+
     private fun mixLoop() {
         val micBuf = FloatArray(CHUNK)
         val sysBuf = FloatArray(CHUNK * 2)
         val mixBuf = FloatArray(CHUNK * 2)
         val pitchedBuf = FloatArray(CHUNK)
         val outShorts = ShortArray(CHUNK * 2)
+        val outBytes = ByteArray(CHUNK * 4)
         while (running) {
             val micReady = config.captureMic
             val sysReady = config.captureSystem
@@ -531,6 +586,18 @@ class AudioEngine(
             busTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             monitorTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             writer?.let { runCatching { it.write(outShorts, outShorts.size) } }
+
+            uplinkSink?.let { sink ->
+                runCatching {
+                    for (i in outShorts.indices) {
+                        val value = outShorts[i].toInt()
+                        outBytes[i * 2] = (value and 0xFF).toByte()
+                        outBytes[i * 2 + 1] = ((value shr 8) and 0xFF).toByte()
+                    }
+                    sink.write(outBytes, 0, outBytes.size)
+                    sink.flush()
+                }
+            }
         }
     }
 
