@@ -23,13 +23,54 @@ description: 免 root 的 Android 虚拟声卡 App —— 系统声音内录、�
 
 **这相当于 PC 上虚拟声卡的「一半」**：它提供了一条真实存在于系统音频拓扑里的虚拟输出设备，以及完整的采集 / 处理 / 录制链路；但「抢占另一个 App 的麦克风输入」这一步在非 root 的 Android 上没有公开 API 可以做到。
 
+## 直播场景（抖音直播 / 视频号直播）
+
+界面顶部新增「直播场景」选择：**通用模式 / 抖音直播 / 视频号直播**。选中直播场景后，麦克风链路会自动接上 V2 处理核心，链路顺序是：
+
+```
+外接麦克风 → 代码处理(V2) → 虚拟声卡 → 手机版直播伴侣 → 平台
+```
+
+切换到直播场景时会自动套用这套路由预设：关闭系统内录（避免把直播伴侣自己的播放声混回来）、关闭扬声器监听（避免啸叫）、打开虚拟总线发布（直播伴侣从总线取音频）。之后你仍可逐项手动调整。
+
+### V2 处理核心（对齐 `douyin_v2_engine.DouyinV2Processor`）
+
+```
+PCM16 mono → float32 → 120Hz 高通 → RMS 噪声门/人声增益
+  → 背景 tone(0.15×75Hz + 0.90×25Hz, 说话时 duck)
+  → L/R 反相矩阵 → clamp[-1,1] → 虚拟声卡
+```
+
+| 环节 | 实现 |
+| --- | --- |
+| 高通 | 二阶 Butterworth（Q = 0.7071）直接型 I 结构 |
+| 噪声门 / 人声增益 | 按块 RMS 与 `noise_threshold` 比较，命中用 `voice_gain`，未命中用 `noise_attenuation`，增益上升用 `gain_attack_smooth`、下降用 `gain_release_smooth` 平滑 |
+| 背景音 | 75 Hz（`low_wave_*`）+ 25 Hz（`ultra_wave_*`）两个连续相位正弦；有人声时整体压到 `tone_duck_when_voice`，压下用 `duck_down_smooth`、恢复用 `duck_recover_smooth` |
+| L/R 反相矩阵 | 输出左右声道互为反相（L = m，R = −m），用于相位抵消 |
+| 限幅 | 最后 clamp 到 ±`output_limit` |
+
+14 个参数在界面上全部可调，默认值与 Python 版一致：
+
+| 参数 | 默认值 | 参数 | 默认值 |
+| --- | --- | --- | --- |
+| highpass_cutoff_hz | 120.0 | low_wave_gain | 0.15 |
+| voice_gain | 1.35 | low_wave_hz | 75.0 |
+| noise_threshold | 0.012 | ultra_wave_gain | 0.90 |
+| noise_attenuation | 0.22 | ultra_wave_hz | 25.0 |
+| output_limit | 1.0 | tone_duck_when_voice | 0.42 |
+| gain_attack_smooth | 0.10 | gain_release_smooth | 0.18 |
+| duck_down_smooth | 0.08 | duck_recover_smooth | 0.035 |
+
+> 反相的左右声道在混音时是**按声道叠加**的，不会被混成单声道互相抵消。
+
 ## 音频链路
 
 ```
 其他 App 播放 ──┐
                 ├──► 系统混音 ──┬──► REMOTE_SUBMIX 虚拟总线 ◄── 本 App 写入
 麦克风 ─────────┘              │            │
-                               │            └──► 协作 App（自身支持内录通道的）
+      │  (直播场景) V2 处理     │            └──► 协作 App（自身支持内录通道的）
+      └──► 高通/噪声门/背景音/反相/限幅
                                ├──► 本 App 监听输出（扬声器 / 耳机 / 蓝牙）
                                └──► WAV 录音文件
 ```
