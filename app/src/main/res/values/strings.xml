@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">虚拟声卡</string>
+
+    <string name="channel_name">虚拟声卡</string>
+    <string name="channel_description">显示虚拟声卡采集会话状态</string>
+
+    <string name="status_stopped">状态：未启动</string>
+    <string name="status_running">状态：运行中</string>
+    <string name="status_recording">状态：运行中（录音中）</string>
+    <string name="status_waiting_consent">等待系统内录授权…</string>
+
+    <string name="action_start">启动虚拟声卡</string>
+    <string name="action_stop">停止虚拟声卡</string>
+    <string name="action_start_recording">开始录音</string>
+    <string name="action_stop_recording">停止录音</string>
+
+    <string name="section_routing">输入与路由</string>
+    <string name="section_mixing">混音</string>
+    <string name="section_recording">录音</string>
+    <string name="section_log">运行日志</string>
+    <string name="section_about">能力边界</string>
+
+    <string name="opt_capture_system">捕获系统声音（内录其他 App）</string>
+    <string name="opt_capture_mic">采集麦克风</string>
+    <string name="opt_publish_bus">发布到虚拟总线 REMOTE_SUBMIX</string>
+    <string name="opt_monitor">监听输出（扬声器 / 耳机 / 蓝牙）</string>
+    <string name="opt_pitch">麦克风变声</string>
+
+    <string name="label_monitor_device">监听设备</string>
+    <string name="label_system_gain">系统声音增益 %1$d%%</string>
+    <string name="label_mic_gain">麦克风增益 %1$d%%</string>
+    <string name="label_pitch">变调 %1$.1f 个半音</string>
+    <string name="label_system_gain_short">系统声音增益</string>
+    <string name="label_mic_gain_short">麦克风增益</string>
+    <string name="label_pitch_short">变调</string>
+
+    <string name="detail_rate">采样率：%1$d Hz</string>
+    <string name="detail_mic">麦克风输入：%1$s</string>
+    <string name="detail_system">系统内录：%1$s</string>
+    <string name="detail_bus">虚拟总线：%1$s</string>
+    <string name="detail_publish">总线发布：%1$s</string>
+    <string name="detail_monitor">监听输出：%1$s</string>
+    <string name="detail_error">错误：%1$s</string>
+    <string name="detail_record">最近录音：%1$s</string>
+
+    <string name="device_auto">自动（跟随系统）</string>
+    <string name="device_builtin_speaker">内置扬声器</string>
+    <string name="device_builtin_earpiece">听筒</string>
+    <string name="device_wired_headset">有线耳麦</string>
+    <string name="device_wired_headphones">有线耳机</string>
+    <string name="device_bluetooth">蓝牙</string>
+    <string name="device_usb">USB 音频</string>
+    <string name="device_other">其他输出</string>
+
+    <string name="error_mic_permission">需要麦克风权限才能采集人声</string>
+
+    <string name="about_capability">非 root 下 Android 不允许一个 App 替换另一个 App 的麦克风输入。本 App 提供的是：系统播放声的合法内录、麦克风变声、可被协作 App 消费的系统虚拟总线，以及本地混音录音。要让微信 / Discord 直接把本 App 当麦克风，仍需目标 App 自身支持内录通道。</string>
+    <string name="about_shizuku_detected">已检测到 Shizuku：可在 v2 中解锁 shell 权限级音频总线与通话注入。</string>
+    <string name="about_shizuku_missing">未检测到 Shizuku：当前为纯公开 API 模式。若需要 shell 权限增强，可安装 Shizuku 后再授权本 App。</string>
+</resources>
