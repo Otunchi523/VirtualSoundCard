@@ -92,6 +92,7 @@ class CaptureService : Service() {
             Bridge.ACTION_UPDATE -> {
                 config = Bridge.readConfig(intent)
                 engine.updateConfig(config)
+                engine.updateV2Params(Prefs.readV2(this))
                 publishStatus()
             }
 
@@ -122,6 +123,7 @@ class CaptureService : Service() {
         projection = token
         runCatching { token.registerCallback(projectionCallback, mainHandler) }
         started = true
+        engine.updateV2Params(Prefs.readV2(this))
         engine.start(buildSources(token))
         updateNotification(getString(R.string.status_running))
         publishStatus()
