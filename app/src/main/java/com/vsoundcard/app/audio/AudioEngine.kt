@@ -1,0 +1,561 @@
+package com.vsoundcard.app.audio
+
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.os.Environment
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Log
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * The heart of the app: a virtual sound card.
+ *
+ * Inputs
+ *  - the physical microphone (mono, `VOICE_COMMUNICATION` so the platform AEC
+ *    keeps the monitor path free of echo),
+ *  - the system playback bus (`REMOTE_SUBMIX` + `AudioPlaybackCapture`, which is
+ *    what makes on-device recording of other apps possible without root).
+ *
+ * Outputs
+ *  - the virtual bus itself: an `AudioTrack` bound to the `TYPE_REMOTE_SUBMIX`
+ *    device, so cooperating apps can consume the mixed stream,
+ *  - a monitor track (speaker / headphones / bluetooth),
+ *  - a WAV file.
+ *
+ * The two tracks this app writes use `USAGE_UNKNOWN`, while the playback capture
+ * only matches `USAGE_MEDIA` and `USAGE_GAME`. That keeps the app from capturing
+ * its own output, which would otherwise create a feedback loop.
+ */
+class AudioEngine(
+    private val appContext: Context,
+    private val log: (String) -> Unit,
+    private val onStatus: (EngineStatus) -> Unit,
+) {
+
+    companion object {
+        const val CHUNK = 1024
+        const val RATE = 48000
+        const val FALLBACK_RATE = 44100
+        private const val TAG = "VirtualSoundCard"
+        private const val NO_DEVICE = -1
+    }
+
+    @Volatile
+    private var config: EngineConfig = EngineConfig()
+
+    @Volatile
+    var status: EngineStatus = EngineStatus()
+        private set
+
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var micRecord: AudioRecord? = null
+    private var sysRecord: AudioRecord? = null
+    private var busTrack: AudioTrack? = null
+    private var monitorTrack: AudioTrack? = null
+    private var writer: WavWriter? = null
+    private var tempFile: File? = null
+    private var projection: MediaProjection? = null
+
+    private val micRing = PcmRingBuffer(1 shl 12)
+    private val sysRing = PcmRingBuffer(1 shl 13)
+    private val shifter = PitchShifter()
+
+    @Volatile
+    private var running = false
+    private var micThread: Thread? = null
+    private var sysThread: Thread? = null
+    private var mixThread: Thread? = null
+    private var deviceCallback: AudioDeviceCallback? = null
+
+    private var remoteSubmix: AudioDeviceInfo? = null
+    private var busDeviceId = NO_DEVICE
+    private var monitorDeviceId = NO_DEVICE
+    private var sampleRate = RATE
+
+    private var recordStartedAt = 0L
+
+    /** Starts the engine. The projection must already be active. */
+    fun start(projection: MediaProjection) {
+        if (running) return
+
+        this.projection = projection
+        sampleRate = RATE
+        micRecord = createMicRecord(sampleRate)
+        sysRecord = createSystemRecord(sampleRate)
+        if ((micRecord == null || sysRecord == null) && sampleRate == RATE) {
+            log("48 kHz 不可用，切换到 44.1 kHz 重试")
+            releaseRecord(micRecord)
+            releaseRecord(sysRecord)
+            micRecord = null
+            sysRecord = null
+            sampleRate = FALLBACK_RATE
+            micRecord = createMicRecord(sampleRate)
+            sysRecord = createSystemRecord(sampleRate)
+        }
+
+        if (micRecord == null && sysRecord == null) {
+            fail("无法打开任何音频输入（麦克风与系统总线都失败）")
+            return
+        }
+
+        running = true
+        registerDeviceCallback()
+        refreshDevices()
+        ensureMonitorTrack()
+
+        sysRecord?.let {
+            sysThread = Thread({ captureLoop("系统总线", it, sysRing, 2, false) }, "vsc-sys-capture").apply { start() }
+        }
+        micRecord?.let {
+            micThread = Thread({ captureLoop("麦克风", it, micRing, 1, true) }, "vsc-mic-capture").apply { start() }
+        }
+        mixThread = Thread({ mixLoop() }, "vsc-mixer").apply { start() }
+
+        updateStatus(
+            status.copy(
+                running = true,
+                micActive = micRecord != null,
+                systemActive = sysRecord != null,
+                sampleRate = sampleRate,
+                lastError = "",
+            )
+        )
+        log("引擎已启动（${sampleRate} Hz，麦克风=${micRecord != null}，系统总线=${sysRecord != null}）")
+    }
+
+    fun stop() {
+        if (!running && micRecord == null && sysRecord == null) {
+            stopRecording()
+            return
+        }
+        running = false
+        micThread?.join(400); micThread = null
+        sysThread?.join(400); sysThread = null
+        mixThread?.join(400); mixThread = null
+
+        stopRecording()
+
+        releaseRecord(micRecord); micRecord = null
+        releaseRecord(sysRecord); sysRecord = null
+        releaseTrack(busTrack); busTrack = null
+        releaseTrack(monitorTrack); monitorTrack = null
+        busDeviceId = NO_DEVICE
+        monitorDeviceId = NO_DEVICE
+
+        deviceCallback?.let { runCatching { audioManager.unregisterAudioDeviceCallback(it) } }
+        deviceCallback = null
+        remoteSubmix = null
+
+        micRing.clear()
+        sysRing.clear()
+
+        updateStatus(EngineStatus(running = false))
+        log("引擎已停止")
+    }
+
+    fun updateConfig(newConfig: EngineConfig) {
+        val previous = config
+        config = newConfig
+        if (previous.publishToBus != newConfig.publishToBus || previous.monitorEnabled != newConfig.monitorEnabled ||
+            previous.monitorDeviceId != newConfig.monitorDeviceId
+        ) {
+            ensureBusTrack()
+            ensureMonitorTrack()
+        }
+        if (newConfig.pitchEnabled && previous.pitchSemitones != newConfig.pitchSemitones) {
+            shifter.setSemitones(newConfig.pitchSemitones)
+        }
+        if (newConfig.recordEnabled != previous.recordEnabled) {
+            if (newConfig.recordEnabled) startRecording() else stopRecording()
+        }
+    }
+
+    // ---------------------------------------------------------------- recording
+
+    fun startRecording() {
+        if (writer != null) return
+        try {
+            val dir = File(appContext.cacheDir, "recordings").apply { mkdirs() }
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val file = File(dir, "vsc_$stamp.wav")
+            tempFile = file
+            writer = WavWriter(file, sampleRate, 2)
+            recordStartedAt = System.currentTimeMillis()
+            updateStatus(status.copy(recording = true, recordedPath = file.absolutePath, recordedSeconds = 0))
+            log("开始录音 → ${file.name}")
+        } catch (e: Exception) {
+            fail("录音启动失败: ${e.message}")
+        }
+    }
+
+    fun stopRecording() {
+        val active = writer ?: return
+        writer = null
+        val path = tempFile?.absolutePath ?: ""
+        try {
+            active.close()
+        } catch (_: Exception) {
+            // Ignore, the file is finalised on a best effort basis.
+        }
+        val seconds = if (recordStartedAt > 0) ((System.currentTimeMillis() - recordStartedAt) / 1000).toInt() else 0
+        val exported = publishToMediaStore(tempFile)
+        tempFile = null
+        updateStatus(status.copy(recording = false, recordedSeconds = seconds, recordedPath = exported ?: path))
+        log("录音结束：${seconds} 秒 → ${exported ?: path}")
+    }
+
+    private fun publishToMediaStore(source: File?): String? {
+        if (source == null || !source.exists()) return null
+        return try {
+            val resolver = appContext.contentResolver
+            val name = source.name
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+                put(
+                    MediaStore.Audio.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_MUSIC + File.separator + "VirtualSoundCard"
+                )
+                put(MediaStore.Audio.Media.IS_MUSIC, 0)
+            }
+            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+            if (uri == null) return null
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(source).use { input -> input.copyTo(out) }
+            }
+            source.delete()
+            uri.toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "导出到媒体库失败", e)
+            null
+        }
+    }
+
+    // ---------------------------------------------------------------- devices
+
+    private fun registerDeviceCallback() {
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refreshDevices()
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refreshDevices()
+        }
+        deviceCallback = callback
+        runCatching { audioManager.registerAudioDeviceCallback(callback, mainHandler) }
+    }
+
+    private fun refreshDevices() {
+        val found = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
+        }.getOrNull()
+        val changed = (found?.id ?: 0) != (remoteSubmix?.id ?: 0)
+        remoteSubmix = found
+        if (changed) {
+            log(if (found != null) "虚拟总线就绪：REMOTE_SUBMIX id=${found.id}" else "虚拟总线 REMOTE_SUBMIX 已不可用")
+            ensureBusTrack()
+            updateStatus(status.copy(busAvailable = found != null, busDeviceId = found?.id ?: 0))
+        }
+    }
+
+    private fun ensureBusTrack() {
+        val device = remoteSubmix
+        if (!config.publishToBus || device == null) {
+            releaseTrack(busTrack)
+            busTrack = null
+            busDeviceId = NO_DEVICE
+            updateStatus(status.copy(publishing = false))
+            return
+        }
+        if (busTrack != null && busDeviceId == device.id) return
+        releaseTrack(busTrack)
+        busTrack = null
+        busDeviceId = NO_DEVICE
+        val track = createTrack(sampleRate, AudioAttributes.USAGE_UNKNOWN, device, AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        if (track == null) {
+            log("无法创建虚拟总线输出")
+            updateStatus(status.copy(publishing = false))
+            return
+        }
+        track.play()
+        busTrack = track
+        busDeviceId = device.id
+        log("已把混合音频发布到虚拟总线 (REMOTE_SUBMIX id=${device.id})")
+        updateStatus(status.copy(publishing = true))
+    }
+
+    private fun ensureMonitorTrack() {
+        if (!config.monitorEnabled) {
+            releaseTrack(monitorTrack)
+            monitorTrack = null
+            monitorDeviceId = NO_DEVICE
+            updateStatus(status.copy(monitorActive = false))
+            return
+        }
+        if (monitorTrack != null && monitorDeviceId == config.monitorDeviceId) return
+        releaseTrack(monitorTrack)
+        monitorTrack = null
+        monitorDeviceId = NO_DEVICE
+
+        var device: AudioDeviceInfo? = null
+        if (config.monitorDeviceId != EngineConfig.DEVICE_AUTO) {
+            device = runCatching {
+                audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .firstOrNull { it.id == config.monitorDeviceId }
+            }.getOrNull()
+        }
+        val track = createTrack(sampleRate, AudioAttributes.USAGE_UNKNOWN, device, AudioAttributes.CONTENT_TYPE_MUSIC)
+        if (track == null) {
+            log("无法创建监听输出")
+            updateStatus(status.copy(monitorActive = false))
+            return
+        }
+        track.play()
+        monitorTrack = track
+        monitorDeviceId = config.monitorDeviceId
+        updateStatus(status.copy(monitorActive = true))
+    }
+
+    // ---------------------------------------------------------------- records / tracks
+
+    @SuppressLint("MissingPermission")
+    private fun createMicRecord(rate: Int): AudioRecord? {
+        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (min <= 0) return null
+        return try {
+            AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(min * 4)
+                .build()
+                .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+                ?: run {
+                    log("麦克风初始化失败")
+                    null
+                }
+        } catch (e: Exception) {
+            log("麦克风打开异常: ${e.message}")
+            null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createSystemRecord(rate: Int): AudioRecord? {
+        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+        if (min <= 0) return null
+        val captureConfig = buildCaptureConfig() ?: return null
+        return try {
+            AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                        .build()
+                )
+                .setBufferSizeInBytes(min * 4)
+                .setAudioPlaybackCaptureConfig(captureConfig)
+                .build()
+                .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+                ?: run {
+                    log("系统总线初始化失败（可能未获得内录授权）")
+                    null
+                }
+        } catch (e: Exception) {
+            log("系统总线打开异常: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Builds the playback capture configuration.
+     *
+     * Android 14 (API 34) changed the builder to take the [MediaProjection]
+     * explicitly, while Android 10 to 13 use a no-argument constructor. The
+     * older constructor is reached reflectively because it is not part of the
+     * API 34 stubs.
+     */
+    private fun buildCaptureConfig(): AudioPlaybackCaptureConfiguration? {
+        val projection = this.projection ?: return null
+        return try {
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                AudioPlaybackCaptureConfiguration.Builder(projection)
+            } else {
+                val constructor = AudioPlaybackCaptureConfiguration.Builder::class.java.getDeclaredConstructor()
+                constructor.isAccessible = true
+                constructor.newInstance()
+            }
+            builder.addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .build()
+        } catch (e: Exception) {
+            log("构建内录配置失败: ${e.message}")
+            null
+        }
+    }
+
+    private fun createTrack(rate: Int, usage: Int, device: AudioDeviceInfo?, contentType: Int): AudioTrack? {
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+        val bufferSize = if (min <= 0) rate * 2 else min * 4
+        return try {
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(usage)
+                        .setContentType(contentType)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .build()
+                )
+                .setBufferSizeInBytes(bufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+            if (device != null && !track.setPreferredDevice(device)) {
+                log("无法绑定输出设备 ${device.productName}")
+            }
+            track
+        } catch (e: Exception) {
+            log("创建输出失败: ${e.message}")
+            null
+        }
+    }
+
+    private fun releaseRecord(record: AudioRecord?) {
+        if (record == null) return
+        runCatching { record.stop() }
+        runCatching { record.release() }
+    }
+
+    private fun releaseTrack(track: AudioTrack?) {
+        if (track == null) return
+        runCatching { track.stop() }
+        runCatching { track.release() }
+    }
+
+    // ---------------------------------------------------------------- loops
+
+    private fun captureLoop(name: String, record: AudioRecord, ring: PcmRingBuffer, channels: Int, toMono: Boolean) {
+        val shorts = ShortArray(CHUNK * channels)
+        val floats = FloatArray(CHUNK * channels)
+        val mono = FloatArray(CHUNK)
+        try {
+            record.startRecording()
+            while (running) {
+                val n = record.read(shorts, 0, shorts.size)
+                if (n <= 0) {
+                    Thread.sleep(5)
+                    continue
+                }
+                val samples = n / channels
+                if (samples <= 0) continue
+                for (i in 0 until samples * channels) floats[i] = shorts[i] / 32768f
+                if (toMono) {
+                    for (i in 0 until samples) mono[i] = floats[i * channels]
+                    ring.write(mono, 0, samples)
+                } else {
+                    ring.write(floats, 0, samples * channels)
+                }
+            }
+        } catch (e: Exception) {
+            if (running) log("$name 采集异常: ${e.message}")
+        }
+    }
+
+    private fun mixLoop() {
+        val micBuf = FloatArray(CHUNK)
+        val sysBuf = FloatArray(CHUNK * 2)
+        val mixBuf = FloatArray(CHUNK * 2)
+        val pitchedBuf = FloatArray(CHUNK)
+        val outShorts = ShortArray(CHUNK * 2)
+        while (running) {
+            val micReady = config.captureMic
+            val sysReady = config.captureSystem
+            val m = if (micReady) readAligned(micRing, micBuf, CHUNK) else 0
+            val s = if (sysReady) readAligned(sysRing, sysBuf, CHUNK * 2) else 0
+            if (m == 0 && s == 0) {
+                Thread.sleep(8)
+                continue
+            }
+
+            var mic = micBuf
+            if (config.pitchEnabled && micReady) {
+                shifter.setSemitones(config.pitchSemitones)
+                shifter.process(micBuf, CHUNK, pitchedBuf)
+                mic = pitchedBuf
+            }
+
+            val sysGain = config.systemGain
+            val micGain = config.micGain
+            for (i in 0 until CHUNK) {
+                val mv = if (micReady) mic[i] * micGain else 0f
+                val left = if (sysReady) sysBuf[2 * i] * sysGain else 0f
+                val right = if (sysReady) sysBuf[2 * i + 1] * sysGain else 0f
+                mixBuf[2 * i] = (left + mv).coerceIn(-1f, 1f)
+                mixBuf[2 * i + 1] = (right + mv).coerceIn(-1f, 1f)
+            }
+            for (i in outShorts.indices) {
+                outShorts[i] = (mixBuf[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+            }
+
+            busTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
+            monitorTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
+            writer?.let { runCatching { it.write(outShorts, outShorts.size) } }
+        }
+    }
+
+    /** Waits until the ring holds [count] samples, or the timeout expires. */
+    private fun readAligned(ring: PcmRingBuffer, dst: FloatArray, count: Int): Int {
+        val deadline = System.currentTimeMillis() + 40
+        while (ring.available < count && System.currentTimeMillis() < deadline && running) {
+            try {
+                Thread.sleep(2)
+            } catch (_: InterruptedException) {
+                break
+            }
+        }
+        val read = ring.read(dst, count)
+        if (read < count) java.util.Arrays.fill(dst, read, count, 0f)
+        return read
+    }
+
+    private fun fail(message: String) {
+        log(message)
+        updateStatus(status.copy(lastError = message))
+    }
+
+    private fun updateStatus(newStatus: EngineStatus) {
+        status = newStatus
+        onStatus(newStatus)
+    }
+}
