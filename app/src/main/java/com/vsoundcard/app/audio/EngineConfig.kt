@@ -17,11 +17,25 @@ data class EngineConfig(
     val pitchEnabled: Boolean = false,
     val pitchSemitones: Float = 0f,
     val recordEnabled: Boolean = false,
+    /** Use the privileged shell recorder instead of the MediaProjection capture. */
+    val useShellCapture: Boolean = false,
+    /** Send the mixed stream into the call uplink (needs Shizuku and a call). */
+    val injectToCall: Boolean = false,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
     }
 }
+
+/** Where the engine takes its audio from and where it publishes the mix. */
+data class EngineSources(
+    /** MediaProjection token, used for the in-app system capture and the bus. */
+    val projection: android.media.projection.MediaProjection? = null,
+    /** Raw PCM stream produced by the privileged shell recorder, if enabled. */
+    val shellSystemStream: java.io.InputStream? = null,
+    /** Sink that receives the mixed stream for call uplink injection. */
+    val uplinkSink: java.io.OutputStream? = null,
+)
 
 /** Runtime state of the engine, broadcast to the UI. */
 data class EngineStatus(
