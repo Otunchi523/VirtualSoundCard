@@ -54,7 +54,12 @@ gradle :app:testDebugUnitTest        # DSP 单元测试（JVM，无需设备）
 gradle wrapper --gradle-version 8.7  # 可选：生成 ./gradlew 后改用 wrapper 构建
 ```
 
-仓库带 GitHub Actions（`.github/workflows/build-apk.yml`）：推送或手动触发即可构建 APK，tag `v*` 会同时挂到 Release 上。CI 直接安装 Gradle 8.7，因此仓库里没有提交 `gradle-wrapper.jar` 这个二进制文件。
+仓库带 GitHub Actions 配置（`ci/build-apk.yml`）：推送或手动触发即可构建 APK，tag `v*` 会同时挂到 Release 上，`main` 分支会更新一个 `latest` 滚动 Release。
+
+> **启用 CI 的一步操作**：把 `ci/build-apk.yml` 复制到仓库的 `.github/workflows/build-apk.yml` 即可（GitHub 只认 `.github/workflows/` 下的工作流）。
+> 当前仓库由自动化账号写入，该账号没有被授予 GitHub 的 "Workflows: write" 权限，所以配置文件暂时放在 `ci/` 下。
+>
+> CI 直接安装 Gradle 8.7，因此仓库里没有提交 `gradle-wrapper.jar` 这个二进制文件。
 
 DSP 相关代码是纯 Kotlin，不依赖 Android，所以变声器的音高准确度、时长保持、WAV 文件头都有 JVM 单元测试覆盖。
 
