@@ -2,6 +2,7 @@ package com.vsoundcard.app
 
 import android.content.Context
 import com.vsoundcard.app.audio.EngineConfig
+import com.vsoundcard.app.audio.V2Params
 
 /** Persists the user configuration so the service can pick it up on start. */
 object Prefs {
@@ -19,6 +20,22 @@ object Prefs {
     private const val KEY_PITCH_SEMI = "pitch_semitones"
     private const val KEY_SHELL_CAPTURE = "shell_capture"
     private const val KEY_INJECT_CALL = "inject_call"
+    private const val KEY_SCENARIO = "scenario"
+
+    private const val KEY_V2_HP = "v2_highpass"
+    private const val KEY_V2_VOICE_GAIN = "v2_voice_gain"
+    private const val KEY_V2_NOISE_THRESHOLD = "v2_noise_threshold"
+    private const val KEY_V2_NOISE_ATTENUATION = "v2_noise_attenuation"
+    private const val KEY_V2_OUTPUT_LIMIT = "v2_output_limit"
+    private const val KEY_V2_LOW_GAIN = "v2_low_gain"
+    private const val KEY_V2_LOW_HZ = "v2_low_hz"
+    private const val KEY_V2_ULTRA_GAIN = "v2_ultra_gain"
+    private const val KEY_V2_ULTRA_HZ = "v2_ultra_hz"
+    private const val KEY_V2_DUCK = "v2_duck"
+    private const val KEY_V2_ATTACK = "v2_attack"
+    private const val KEY_V2_RELEASE = "v2_release"
+    private const val KEY_V2_DUCK_DOWN = "v2_duck_down"
+    private const val KEY_V2_DUCK_RECOVER = "v2_duck_recover"
 
     fun read(context: Context): EngineConfig {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -35,6 +52,8 @@ object Prefs {
             recordEnabled = false,
             useShellCapture = prefs.getBoolean(KEY_SHELL_CAPTURE, false),
             injectToCall = prefs.getBoolean(KEY_INJECT_CALL, false),
+            scenario = prefs.getString(KEY_SCENARIO, EngineConfig.SCENARIO_GENERIC)
+                ?: EngineConfig.SCENARIO_GENERIC,
         )
     }
 
@@ -51,6 +70,49 @@ object Prefs {
             .putFloat(KEY_PITCH_SEMI, config.pitchSemitones)
             .putBoolean(KEY_SHELL_CAPTURE, config.useShellCapture)
             .putBoolean(KEY_INJECT_CALL, config.injectToCall)
+            .putString(KEY_SCENARIO, config.scenario)
+            .apply()
+    }
+
+    /** V2 直播链路参数（与 douyin_v2_engine.V2Params 默认值一致）。 */
+    fun readV2(context: Context): V2Params {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val defaults = V2Params.defaults()
+        return V2Params(
+            sampleRate = defaults.sampleRate,
+            highpassCutoffHz = prefs.getFloat(KEY_V2_HP, defaults.highpassCutoffHz),
+            voiceGain = prefs.getFloat(KEY_V2_VOICE_GAIN, defaults.voiceGain),
+            noiseThreshold = prefs.getFloat(KEY_V2_NOISE_THRESHOLD, defaults.noiseThreshold),
+            noiseAttenuation = prefs.getFloat(KEY_V2_NOISE_ATTENUATION, defaults.noiseAttenuation),
+            outputLimit = prefs.getFloat(KEY_V2_OUTPUT_LIMIT, defaults.outputLimit),
+            lowWaveGain = prefs.getFloat(KEY_V2_LOW_GAIN, defaults.lowWaveGain),
+            lowWaveHz = prefs.getFloat(KEY_V2_LOW_HZ, defaults.lowWaveHz),
+            ultraWaveGain = prefs.getFloat(KEY_V2_ULTRA_GAIN, defaults.ultraWaveGain),
+            ultraWaveHz = prefs.getFloat(KEY_V2_ULTRA_HZ, defaults.ultraWaveHz),
+            toneDuckWhenVoice = prefs.getFloat(KEY_V2_DUCK, defaults.toneDuckWhenVoice),
+            gainAttackSmooth = prefs.getFloat(KEY_V2_ATTACK, defaults.gainAttackSmooth),
+            gainReleaseSmooth = prefs.getFloat(KEY_V2_RELEASE, defaults.gainReleaseSmooth),
+            duckDownSmooth = prefs.getFloat(KEY_V2_DUCK_DOWN, defaults.duckDownSmooth),
+            duckRecoverSmooth = prefs.getFloat(KEY_V2_DUCK_RECOVER, defaults.duckRecoverSmooth),
+        )
+    }
+
+    fun writeV2(context: Context, params: V2Params) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_V2_HP, params.highpassCutoffHz)
+            .putFloat(KEY_V2_VOICE_GAIN, params.voiceGain)
+            .putFloat(KEY_V2_NOISE_THRESHOLD, params.noiseThreshold)
+            .putFloat(KEY_V2_NOISE_ATTENUATION, params.noiseAttenuation)
+            .putFloat(KEY_V2_OUTPUT_LIMIT, params.outputLimit)
+            .putFloat(KEY_V2_LOW_GAIN, params.lowWaveGain)
+            .putFloat(KEY_V2_LOW_HZ, params.lowWaveHz)
+            .putFloat(KEY_V2_ULTRA_GAIN, params.ultraWaveGain)
+            .putFloat(KEY_V2_ULTRA_HZ, params.ultraWaveHz)
+            .putFloat(KEY_V2_DUCK, params.toneDuckWhenVoice)
+            .putFloat(KEY_V2_ATTACK, params.gainAttackSmooth)
+            .putFloat(KEY_V2_RELEASE, params.gainReleaseSmooth)
+            .putFloat(KEY_V2_DUCK_DOWN, params.duckDownSmooth)
+            .putFloat(KEY_V2_DUCK_RECOVER, params.duckRecoverSmooth)
             .apply()
     }
 }
