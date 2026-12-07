@@ -1,0 +1,17 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+captures/
+toolchain/
+*.apk
+*.aab
+
+# The Gradle wrapper jar is a binary file; this project builds with a locally
+# installed Gradle 8.7 (CI installs it as well). Run `gradle wrapper` to create
+# a local wrapper if you prefer to use ./gradlew.
+gradle/wrapper/gradle-wrapper.jar
+gradlew
+gradlew.bat
