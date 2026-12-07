@@ -8,7 +8,7 @@ description: 免 root 的 Android 虚拟声卡 App —— 系统声音内录、�
 一个**不需要 root** 的 Android 虚拟声卡 App。仓库：https://github.com/Otunchi523/VirtualSoundCard
 
 - 最低 Android 10（API 29），targetSdk 34，compileSdk 34
-- 纯 Kotlin + AndroidX，无第三方运行时依赖
+- Kotlin + AndroidX，唯一的第三方依赖是 Shizuku API（可选，用于 shell 权限增强）
 
 ## 它能做什么
 
@@ -18,7 +18,8 @@ description: 免 root 的 Android 虚拟声卡 App —— 系统声音内录、�
 | 麦克风变声后自己监听 / 录音 | ✅ | WSOLA 时域伸缩 + 线性重采样（±12 半音） |
 | 把混合音频喂给「支持内录通道」的 App | ✅ | 写入系统 `TYPE_REMOTE_SUBMIX` 虚拟总线 |
 | 让微信 / Discord 把本 App 当成麦克风 | ❌ | 平台沙箱限制：非 root 下无法替换别家 App 的麦克风输入 |
-| 把音频注入蜂窝通话 | ❌（v1） | 需要 shell 级别权限，见 Shizuku 路线 |
+| 把音频注入蜂窝通话 | ⚠️ 需 Shizuku | shell 权限下用 `USAGE_VOICE_COMMUNICATION` 送入通话上行，各机表现需实测 |
+| 用 shell 权限录到普通 App 录不到的系统声 | ⚠️ 需 Shizuku | shell 持有 `CAPTURE_AUDIO_OUTPUT`，可开特权 `REMOTE_SUBMIX` |
 
 **这相当于 PC 上虚拟声卡的「一半」**：它提供了一条真实存在于系统音频拓扑里的虚拟输出设备，以及完整的采集 / 处理 / 录制链路；但「抢占另一个 App 的麦克风输入」这一步在非 root 的 Android 上没有公开 API 可以做到。
 
@@ -64,29 +65,28 @@ CI 配置见 `ci/build-apk.yml`（复制到 `.github/workflows/build-apk.yml` �
 
 音高与时长都有 JVM 单元测试覆盖（440 Hz 正弦经 Goertzel 频谱扫描验证）。
 
-## Shizuku 增强路线（v2，尚未实现）
+## Shizuku 增强（免 root 的 shell 权限）
 
-App 会检测 Shizuku 是否已安装。要解锁 shell 级别的音频能力：
+App 会检测 Shizuku 是否已安装，安装后可以给本 App 授权。拿到 shell 权限后解锁三件事：
 
-1. 安装 Shizuku（无线调试启动；root 设备可开机启动），并给本 App 授权。
-2. 接入依赖与权限：
+- **特权内录**：`CAPTURE_AUDIO_OUTPUT` 让 shell 进程能直接开 `REMOTE_SUBMIX`，录到普通 App 录不到的内容（受 DRM 保护、被 `allowAudioPlaybackCapture="false"` 排除的流等）。界面开关「用 shell 权限内录系统声音」。
+- **通话注入**：shell 进程用 `USAGE_VOICE_COMMUNICATION`（映射到 `STREAM_VOICE_CALL`）把混合音频送进通话上行链路。界面开关「把混合音频注入蜂窝通话」。
+- **音频策略诊断**：以 shell 身份跑 `dumpsys media.audio_policy`，用于排查各家 ROM 的路由差异。
 
-```kotlin
-// build.gradle.kts
-implementation("dev.rikka.shizuku:api:13.1.5")
-implementation("dev.rikka.shizuku:provider:13.1.5")
+### 实现方式
 
-// AndroidManifest.xml
-<uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+用 `Shizuku.newProcess()` 以 shell 身份拉起 `app_process`，`CLASSPATH` 指向 App 自己的 APK，让 shell 进程直接加载 App 里的 `ShellAudioMain`：
+
+```
+/system/bin/app_process /system/bin com.vsoundcard.app.shell.ShellAudioMain capture
 ```
 
-可解锁的能力：
+- `capture` 模式把系统混音以裸 PCM 写 stdout，App 读进混音缓冲；
+- `inject` 模式从 stdin 读裸 PCM，用 `USAGE_VOICE_COMMUNICATION` 的 `AudioTrack` 播放出去。
 
-- `CAPTURE_AUDIO_OUTPUT`：以 shell 身份直接开 `REMOTE_SUBMIX` 录音，**不再需要录屏授权**；
-- `CALL_AUDIO_INTERCEPTION`（Android 13+）：`AudioManager.getCallUplinkInjectionAudioTrack()`，把音频注入蜂窝通话上行链路；
-- shell 身份下的 `dumpsys media.audio_policy`，用于排查各家 ROM 的音频路由差异。
-
-实现范式：用 `Shizuku.newProcess()` 以 shell 身份拉起 `app_process`，在子进程里反射调用上述隐藏 API，再通过管道把 PCM 传回主进程。
+> **依赖版本说明**：用 `dev.rikka.shizuku:api:12.2.0`，因为 13.x 把 `Shizuku.newProcess(...)` 收成了 private 且不再公开 AIDL，12.2.0 是最后一个公开暴露该方法的版本。
+>
+> 开启步骤：安装 Shizuku（无线调试启动；root 设备可开机启动）→ 在 Shizuku 里给本 App 授权 → 在本 App 界面打开对应开关。
 
 ## 已知限制
 
@@ -111,6 +111,10 @@ app/src/main/java/com/vsoundcard/app/
 │   ├── PcmRingBuffer.kt         # 采集线程与混音线程之间的缓冲
 │   └── WavWriter.kt             # PCM → WAV
 ├── media/ProjectionActivity.kt  # 申请 MediaProjection 授权
+├── shell/
+│   ├── ShizukuBridge.kt         # Shizuku（shell 权限）通道
+│   └── ShellAudioMain.java      # 以 shell 身份运行的 helper（app_process）
+├── Prefs.kt                     # 配置持久化
 └── service/CaptureService.kt    # mediaProjection 前台服务
 ```
 
