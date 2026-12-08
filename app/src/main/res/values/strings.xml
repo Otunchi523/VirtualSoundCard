@@ -88,6 +88,18 @@
     <string name="action_request_shizuku">请求 Shizuku 授权</string>
     <string name="action_diagnostics">运行音频策略诊断（dumpsys）</string>
     <string name="action_reset_v2">恢复默认 V2 参数</string>
+    <string name="action_install_shizuku">安装内置 Shizuku v13.6.0</string>
+    <string name="action_download_shizuku">在线下载最新版 Shizuku</string>
+    <string name="action_open_shizuku">打开 Shizuku 启动服务</string>
+    <string name="action_shizuku_command">复制无线调试启动命令</string>
+    <string name="action_list_devices">列出所有音频输入/输出设备</string>
+
+    <string name="shizuku_install_title">安装 Shizuku？</string>
+    <string name="shizuku_install_message">本 App 内置了官方签名的 Shizuku v13.6.0 安装包。安装后即可用免 root 的 shell 权限做特权内录与通话注入。\n\nAndroid 不允许应用静默安装其它应用，所以需要你在系统安装界面点一次「安装」。</string>
+    <string name="action_install_now">安装</string>
+    <string name="action_later">以后再说</string>
+
+    <string name="takeup_hint">直播伴侣取音三选一：\n① 直播伴侣支持系统音频/内放采集 → 在里面选「系统声音」；\n② USB 声卡带内放 → 本 App 监听设备选该 USB 设备，直播伴侣选同一个 USB 麦克风；\n③ 都不行 → 本 App 监听设备选内置扬声器，直播伴侣用内置麦克风（会有回声）。</string>
 
     <string name="about_capability">非 root 下 Android 不允许一个 App 替换另一个 App 的麦克风输入。本 App 提供的是：系统播放声的合法内录、麦克风变声、可被协作 App 消费的系统虚拟总线，以及本地混音录音。要让微信 / Discord 直接把本 App 当麦克风，仍需目标 App 自身支持内录通道。</string>
     <string name="about_shizuku_detected">Shizuku 已就绪：可以启用 shell 内录与通话注入。</string>
