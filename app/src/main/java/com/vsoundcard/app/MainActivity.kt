@@ -517,6 +517,10 @@ class MainActivity : AppCompatActivity() {
             { it.duckRecoverSmooth }, { p, v -> p.copy(duckRecoverSmooth = v) })
     )
 
+    private var v2Params: V2Params = V2Params.defaults()
+    private var v2Labels: List<android.widget.TextView> = emptyList()
+    private var v2Bars: List<android.widget.SeekBar> = emptyList()
+
     private fun v2LabelViews() = listOf(
         binding.tvP0, binding.tvP1, binding.tvP2, binding.tvP3, binding.tvP4,
         binding.tvP5, binding.tvP6, binding.tvP7, binding.tvP8, binding.tvP9,
@@ -530,27 +534,41 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun bindV2Params() {
-        val labels = v2LabelViews()
-        val bars = v2SeekBars()
-        var params = Prefs.readV2(this)
+        v2Labels = v2LabelViews()
+        v2Bars = v2SeekBars()
+        v2Params = Prefs.readV2(this)
         v2Specs.forEachIndexed { index, spec ->
-            val label = labels[index]
-            val bar = bars[index]
+            val bar = v2Bars[index]
             bar.min = 0
             bar.max = spec.max - spec.min
-            val value = spec.read(params)
-            bar.progress = ((value / spec.scale).toInt() - spec.min).coerceIn(0, bar.max)
-            label.text = formatV2(spec, value)
             bar.setOnSeekBarChangeListener(object : SimpleSeekBarListener() {
                 override fun onProgressChanged(seekBar: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     val next = (progress + spec.min) * spec.scale
-                    params = spec.apply(params, next)
-                    label.text = formatV2(spec, next)
-                    Prefs.writeV2(this@MainActivity, params)
+                    v2Params = spec.apply(v2Params, next)
+                    v2Labels[index].text = formatV2(spec, next)
+                    Prefs.writeV2(this@MainActivity, v2Params)
                     pushConfig()
                 }
             })
+        }
+        renderV2Params()
+
+        binding.btnV2Reset.setOnClickListener {
+            v2Params = V2Params.defaults()
+            renderV2Params()
+            Prefs.writeV2(this, v2Params)
+            pushConfig()
+            appendLog("V2 参数已恢复默认")
+        }
+    }
+
+    private fun renderV2Params() {
+        v2Specs.forEachIndexed { index, spec ->
+            val value = spec.read(v2Params)
+            v2Bars[index].progress =
+                ((value / spec.scale).toInt() - spec.min).coerceIn(0, v2Bars[index].max)
+            v2Labels[index].text = formatV2(spec, value)
         }
     }
 
