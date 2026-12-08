@@ -23,7 +23,7 @@
     <string name="pipeline_douyin">外接麦克风 → 120Hz 高通 → RMS 噪声门/人声增益 → 背景音(0.15×75Hz + 0.90×25Hz, 说话时 duck) → L/R 反相矩阵 → 限幅 → 虚拟声卡 → 直播伴侣 → 平台</string>
     <string name="pipeline_channels">外接麦克风 → 120Hz 高通 → RMS 噪声门/人声增益 → 背景音(0.15×75Hz + 0.90×25Hz, 说话时 duck) → L/R 反相矩阵 → 限幅 → 虚拟声卡 → 直播伴侣 → 平台</string>
 
-    <string name="v2_hp">高通截止频率</string>
+    <string name="v2_hp">高通截止频率 (Hz)</string>
     <string name="v2_voice_gain">人声增益 voiceGain</string>
     <string name="v2_noise_threshold">噪声门限 noiseThreshold</string>
     <string name="v2_noise_attenuation">噪声衰减 noiseAttenuation</string>
@@ -87,6 +87,7 @@
     <string name="opt_call_injection">把混合音频注入蜂窝通话（Shizuku）</string>
     <string name="action_request_shizuku">请求 Shizuku 授权</string>
     <string name="action_diagnostics">运行音频策略诊断（dumpsys）</string>
+    <string name="action_reset_v2">恢复默认 V2 参数</string>
 
     <string name="about_capability">非 root 下 Android 不允许一个 App 替换另一个 App 的麦克风输入。本 App 提供的是：系统播放声的合法内录、麦克风变声、可被协作 App 消费的系统虚拟总线，以及本地混音录音。要让微信 / Discord 直接把本 App 当麦克风，仍需目标 App 自身支持内录通道。</string>
     <string name="about_shizuku_detected">Shizuku 已就绪：可以启用 shell 内录与通话注入。</string>
