@@ -315,16 +315,17 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnCompliantPreset.setOnClickListener {
             // 平台合规档：去掉 25/75Hz 背景音（机器音容易被判成非语言），
-            // 限幅留 1 dB 余量，门限略提高让底噪更干净。
+            // 限幅留 1 dB 余量，门限略提高让底噪更干净，并掺入公共分量保单声道可听。
             applyV2Preset(
                 Prefs.readV2(this).copy(
                     lowWaveGain = 0f,
                     ultraWaveGain = 0f,
                     outputLimit = 0.89f,
                     noiseThreshold = 0.02f,
-                    toneDuckWhenVoice = 1f
+                    toneDuckWhenVoice = 1f,
+                    commonMix = 0.5f
                 ),
-                "已套用平台合规档：背景音关闭、限幅 0.89、门限 0.02"
+                "已套用平台合规档：背景音关闭、限幅 0.89、门限 0.02、公共分量 0.5"
             )
         }
 
@@ -483,13 +484,24 @@ class MainActivity : AppCompatActivity() {
         pushConfig()
         renderRouting()
         renderScenario()
-        appendLog(
-            if (EngineConfig.isLiveScenario(scenario)) {
-                "已切换到直播场景：外接麦克风 → V2 处理 → 虚拟声卡 → 直播伴侣 → 平台"
-            } else {
-                "已切换到通用模式"
-            }
-        )
+        if (EngineConfig.isLiveScenario(scenario)) {
+            // 直播场景默认套「平台合规档」：关掉 25/75Hz 机器音（抖音平台已因此判过违规），
+            // 并掺入公共分量，保证平台把立体声下混成单声道时仍能听到人声。
+            applyV2Preset(
+                Prefs.readV2(this).copy(
+                    lowWaveGain = 0f,
+                    ultraWaveGain = 0f,
+                    outputLimit = 0.89f,
+                    noiseThreshold = 0.02f,
+                    commonMix = 0.5f
+                ),
+                "已套用平台合规档（背景音 0 / 限幅 0.89 / 公共分量 0.5）；" +
+                    "想听 Python 原版的机器音可用「恢复默认 V2 参数」"
+            )
+            appendLog("已切换到直播场景：外接麦克风 → V2 处理 → 虚拟声卡 → 直播伴侣 → 平台")
+        } else {
+            appendLog("已切换到通用模式")
+        }
     }
 
     private fun renderScenario() {
@@ -560,6 +572,11 @@ class MainActivity : AppCompatActivity() {
                 add(getString(R.string.detail_v2, status.v2Gain, status.v2Duck))
             }
             add(getString(R.string.detail_mic_level, micDb(status.micRms)))
+            if (EngineConfig.isLiveScenario(config.scenario) &&
+                (v2Params.lowWaveGain > 0f || v2Params.ultraWaveGain > 0f)
+            ) {
+                add(getString(R.string.warn_tone_on))
+            }
             val threshold = Prefs.readV2(this@MainActivity).noiseThreshold
             if (status.running && status.micRms in 0.0001f..threshold) {
                 add(getString(R.string.detail_mic_low, threshold))
@@ -721,7 +738,9 @@ class MainActivity : AppCompatActivity() {
         V2Spec(R.string.v2_duck_down, 0, 500, 0.001f, 3, "",
             { it.duckDownSmooth }, { p, v -> p.copy(duckDownSmooth = v) }),
         V2Spec(R.string.v2_duck_recover, 0, 500, 0.001f, 3, "",
-            { it.duckRecoverSmooth }, { p, v -> p.copy(duckRecoverSmooth = v) })
+            { it.duckRecoverSmooth }, { p, v -> p.copy(duckRecoverSmooth = v) }),
+        V2Spec(R.string.v2_common_mix, 0, 100, 0.01f, 2, "",
+            { it.commonMix }, { p, v -> p.copy(commonMix = v) })
     )
 
     private var v2Params: V2Params = V2Params.defaults()
@@ -731,13 +750,13 @@ class MainActivity : AppCompatActivity() {
     private fun v2LabelViews() = listOf(
         binding.tvP0, binding.tvP1, binding.tvP2, binding.tvP3, binding.tvP4,
         binding.tvP5, binding.tvP6, binding.tvP7, binding.tvP8, binding.tvP9,
-        binding.tvP10, binding.tvP11, binding.tvP12, binding.tvP13
+        binding.tvP10, binding.tvP11, binding.tvP12, binding.tvP13, binding.tvP14
     )
 
     private fun v2SeekBars() = listOf(
         binding.sbP0, binding.sbP1, binding.sbP2, binding.sbP3, binding.sbP4,
         binding.sbP5, binding.sbP6, binding.sbP7, binding.sbP8, binding.sbP9,
-        binding.sbP10, binding.sbP11, binding.sbP12, binding.sbP13
+        binding.sbP10, binding.sbP11, binding.sbP12, binding.sbP13, binding.sbP14
     )
 
     private fun bindV2Params() {
