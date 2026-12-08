@@ -306,7 +306,13 @@ class AudioEngine(
         val changed = (found?.id ?: 0) != (remoteSubmix?.id ?: 0)
         remoteSubmix = found
         if (changed) {
-            log(if (found != null) "虚拟总线就绪：REMOTE_SUBMIX id=${found.id}" else "虚拟总线 REMOTE_SUBMIX 已不可用")
+            log(
+                if (found != null) {
+                    "虚拟总线就绪：REMOTE_SUBMIX id=${found.id}"
+                } else {
+                    "虚拟总线 REMOTE_SUBMIX 不可用（内录未启动时系统不会暴露该设备）"
+                }
+            )
             ensureBusTrack()
             updateStatus(status.copy(busAvailable = found != null, busDeviceId = found?.id ?: 0))
         }
@@ -429,28 +435,27 @@ class AudioEngine(
     }
 
     /**
-     * Builds the playback capture configuration.
+     * 构建内录配置。
      *
-     * Android 14 (API 34) changed the builder to take the [MediaProjection]
-     * explicitly, while Android 10 to 13 use a no-argument constructor. The
-     * older constructor is reached reflectively because it is not part of the
-     * API 34 stubs.
+     * `AudioPlaybackCaptureConfiguration.Builder` 从 Android 10 (Q) 起就是
+     * `Builder(MediaProjection)` —— 无参构造函数从来就不存在（AOSP 里
+     * Q 与 R 的源码完全一致），所以直接调用即可，不需要按版本分支。
+     *
+     * 捕获的 usage 只取 MEDIA 与 GAME：本 App 自己写出去的流用的是
+     * `USAGE_UNKNOWN`，不会被这里捕获到，因此不会形成自激回路。
      */
     private fun buildCaptureConfig(): AudioPlaybackCaptureConfiguration? {
         val projection = this.projection ?: return null
         return try {
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                AudioPlaybackCaptureConfiguration.Builder(projection)
-            } else {
-                val constructor = AudioPlaybackCaptureConfiguration.Builder::class.java.getDeclaredConstructor()
-                constructor.isAccessible = true
-                constructor.newInstance()
-            }
-            builder.addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                 .addMatchingUsage(AudioAttributes.USAGE_GAME)
                 .build()
         } catch (e: Exception) {
-            log("构建内录配置失败: ${e.message}")
+            log(
+                "构建内录配置失败 (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}): " +
+                    "${e.javaClass.simpleName}: ${e.message}"
+            )
             null
         }
     }
