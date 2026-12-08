@@ -24,6 +24,8 @@ object Prefs {
     private const val KEY_MIC_DEVICE = "mic_device"
     private const val KEY_MONITOR_VOLUME = "monitor_volume"
     private const val KEY_BUS_AS_COMM_DEVICE = "bus_as_comm_device"
+    private const val KEY_SPEAKER_OUTPUT = "speaker_output"
+    private const val KEY_MIC_PRE_GAIN = "mic_pre_gain"
 
     private const val KEY_V2_HP = "v2_highpass"
     private const val KEY_V2_VOICE_GAIN = "v2_voice_gain"
@@ -60,6 +62,8 @@ object Prefs {
             micDeviceId = prefs.getInt(KEY_MIC_DEVICE, EngineConfig.DEVICE_AUTO),
             monitorVolume = prefs.getFloat(KEY_MONITOR_VOLUME, 1f),
             useBusAsCommunicationDevice = prefs.getBoolean(KEY_BUS_AS_COMM_DEVICE, false),
+            speakerOutput = prefs.getBoolean(KEY_SPEAKER_OUTPUT, false),
+            micPreGainDb = prefs.getFloat(KEY_MIC_PRE_GAIN, 0f),
         )
     }
 
@@ -80,6 +84,8 @@ object Prefs {
             .putInt(KEY_MIC_DEVICE, config.micDeviceId)
             .putFloat(KEY_MONITOR_VOLUME, config.monitorVolume)
             .putBoolean(KEY_BUS_AS_COMM_DEVICE, config.useBusAsCommunicationDevice)
+            .putBoolean(KEY_SPEAKER_OUTPUT, config.speakerOutput)
+            .putFloat(KEY_MIC_PRE_GAIN, config.micPreGainDb)
             .apply()
     }
 
