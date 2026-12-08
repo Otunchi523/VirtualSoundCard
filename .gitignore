@@ -18,3 +18,6 @@ gradlew.bat
 
 # V2 对拍用的音频由 tools/v2_signal.py 生成
 tools/*.wav
+
+# 内置的 Shizuku 安装包由 tools/fetch_shizuku.py 拉取（校验 SHA-256）
+app/src/main/assets/shizuku.apk
