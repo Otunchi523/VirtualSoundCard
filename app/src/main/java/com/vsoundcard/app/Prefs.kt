@@ -21,6 +21,8 @@ object Prefs {
     private const val KEY_SHELL_CAPTURE = "shell_capture"
     private const val KEY_INJECT_CALL = "inject_call"
     private const val KEY_SCENARIO = "scenario"
+    private const val KEY_MIC_DEVICE = "mic_device"
+    private const val KEY_MONITOR_VOLUME = "monitor_volume"
 
     private const val KEY_V2_HP = "v2_highpass"
     private const val KEY_V2_VOICE_GAIN = "v2_voice_gain"
@@ -54,6 +56,8 @@ object Prefs {
             injectToCall = prefs.getBoolean(KEY_INJECT_CALL, false),
             scenario = prefs.getString(KEY_SCENARIO, EngineConfig.SCENARIO_GENERIC)
                 ?: EngineConfig.SCENARIO_GENERIC,
+            micDeviceId = prefs.getInt(KEY_MIC_DEVICE, EngineConfig.DEVICE_AUTO),
+            monitorVolume = prefs.getFloat(KEY_MONITOR_VOLUME, 1f),
         )
     }
 
@@ -71,6 +75,8 @@ object Prefs {
             .putBoolean(KEY_SHELL_CAPTURE, config.useShellCapture)
             .putBoolean(KEY_INJECT_CALL, config.injectToCall)
             .putString(KEY_SCENARIO, config.scenario)
+            .putInt(KEY_MIC_DEVICE, config.micDeviceId)
+            .putFloat(KEY_MONITOR_VOLUME, config.monitorVolume)
             .apply()
     }
 
