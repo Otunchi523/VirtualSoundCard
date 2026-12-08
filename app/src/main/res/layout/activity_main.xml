@@ -103,6 +103,32 @@
             android:layout_marginBottom="4dp" />
 
         <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/label_mic_device"
+            android:textSize="13sp" />
+
+        <Spinner
+            android:id="@+id/spinMicDevice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp" />
+
+        <TextView
+            android:id="@+id/tvMonitorVolume"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_monitor_volume_short"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbMonitorVolume"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="200" />
+
+        <TextView
             style="@style/SectionTitle"
             android:text="@string/section_mixing" />
 
@@ -325,6 +351,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/action_start_recording" />
+
+        <TextView
+            style="@style/SectionTitle"
+            android:text="@string/section_selfcheck" />
+
+        <Button
+            android:id="@+id/btnTestTone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_test_tone" />
+
+        <Button
+            android:id="@+id/btnSelfCheck"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_self_check" />
 
         <TextView
             style="@style/SectionTitle"
