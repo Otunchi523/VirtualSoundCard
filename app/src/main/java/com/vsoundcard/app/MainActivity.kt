@@ -21,6 +21,7 @@ import com.vsoundcard.app.audio.EngineStatus
 import com.vsoundcard.app.audio.V2Params
 import com.vsoundcard.app.audio.CaptureRouter
 import com.vsoundcard.app.audio.DeviceLister
+import com.vsoundcard.app.audio.HiddenApiExemption
 import com.vsoundcard.app.media.ProjectionActivity
 import com.vsoundcard.app.service.CaptureService
 import com.vsoundcard.app.shell.ShizukuBridge
@@ -175,6 +176,32 @@ class MainActivity : AppCompatActivity() {
             config = config.copy(publishToBus = checked)
             pushConfig()
         }
+        binding.swPublishMedia.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            config = config.copy(publishAsMediaUsage = checked)
+            pushConfig()
+            appendLog(
+                if (checked) {
+                    "发布改用 USAGE_MEDIA：处理后的声音会进入内录混音，" +
+                        "输入型 REMOTE_SUBMIX 里就有它（同时自动关掉系统总线这一路，避免自激）"
+                } else {
+                    "发布改回 USAGE_UNKNOWN：不会进内录混音"
+                }
+            )
+        }
+        binding.swGlobalMicMute.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            config = config.copy(globalMicMute = checked)
+            pushConfig()
+            appendLog(
+                if (checked) {
+                    "已请求全局静音麦克风：所有 App 的麦克风采集都会静音，" +
+                        "房间原声不会再进直播间（停止服务会自动恢复）"
+                } else {
+                    "已请求恢复麦克风"
+                }
+            )
+        }
         binding.swMonitor.setOnCheckedChangeListener { _, checked ->
             if (updatingUi) return@setOnCheckedChangeListener
             config = config.copy(monitorEnabled = checked)
@@ -302,6 +329,10 @@ class MainActivity : AppCompatActivity() {
             appendLog("=== 链路体检 ===")
             appendLog("Android ${android.os.Build.VERSION.RELEASE} / API ${android.os.Build.VERSION.SDK_INT}")
             appendLog("场景=${config.scenario} 内录=${config.captureSystem} 监听=${config.monitorEnabled} 总线发布=${config.publishToBus}")
+            appendLog(
+                "发布 usage=${if (config.publishAsMediaUsage) "MEDIA（进内录混音）" else "UNKNOWN"} " +
+                    "扬声器外放=${config.speakerOutput} 全局静音麦克风=${config.globalMicMute}"
+            )
             appendLog("采集设备 id=${config.micDeviceId} 监听设备 id=${config.monitorDeviceId} 监听音量=${config.monitorVolume}")
             appendLog("虚拟总线可用=${status.busAvailable} 系统内录=${status.systemActive}")
             appendLog(
@@ -310,6 +341,12 @@ class MainActivity : AppCompatActivity() {
             )
             val router = CaptureRouter(audioManager, ::appendLog)
             router.report(status.virtualDeviceId).lineSequence().forEach { appendLog(it.trimEnd()) }
+            appendLog("--- 隐藏 API 豁免（虚拟声卡能不能注册就看它）---")
+            HiddenApiExemption.ensure { appendLog(it) }.detail.let { appendLog("豁免结果：$it") }
+            appendLog("--- 这台手机上「把直播伴侣的麦克风换成虚拟声卡」的现实情况 ---")
+            appendLog("① 采集预设重定向：需要 MODIFY_AUDIO_ROUTING（signature|privileged），普通安装会被拒")
+            appendLog("② 通信设备：系统白名单里没有 REMOTE_SUBMIX，会被拒")
+            appendLog("③ 所以普通安装唯一能通的是：内置扬声器外放 → 内置麦拾取（外接麦请用 USB 声卡内放）")
             appendLog("体检完成")
         }
 
@@ -433,6 +470,8 @@ class MainActivity : AppCompatActivity() {
         binding.swCaptureSystem.isChecked = config.captureSystem
         binding.swCaptureMic.isChecked = config.captureMic
         binding.swPublishBus.isChecked = config.publishToBus
+        binding.swPublishMedia.isChecked = config.publishAsMediaUsage
+        binding.swGlobalMicMute.isChecked = config.globalMicMute
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swShellCapture.isChecked = config.useShellCapture
@@ -464,12 +503,14 @@ class MainActivity : AppCompatActivity() {
                 scenario = scenario,
                 // 不内录系统声：否则直播伴侣自己的播放声会被混回来
                 captureSystem = false,
-                // 保持监听打开，方便确认声音已经出来（外接麦克风不会回授到扬声器）
-                monitorEnabled = true,
+                // 监听关掉：直播链路靠「扬声器外放 → 内置麦拾取」，再叠一层监听只会更响更漏
+                monitorEnabled = false,
                 // 同时外放到内置扬声器：直播伴侣若采内置麦，这是唯一进直播的路
                 speakerOutput = true,
                 // 必须发布到虚拟总线，直播伴侣（或其系统音频采集）才能取到
                 publishToBus = true,
+                // 用 USAGE_MEDIA 发布：这样声音会进入内录混音，输入型 REMOTE_SUBMIX 里才有它
+                publishAsMediaUsage = true,
                 captureMic = true,
                 pitchEnabled = false
             )
@@ -534,6 +575,8 @@ class MainActivity : AppCompatActivity() {
         binding.swCaptureSystem.isChecked = config.captureSystem
         binding.swCaptureMic.isChecked = config.captureMic
         binding.swPublishBus.isChecked = config.publishToBus
+        binding.swPublishMedia.isChecked = config.publishAsMediaUsage
+        binding.swGlobalMicMute.isChecked = config.globalMicMute
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swBusAsCommDevice.isChecked = config.useBusAsCommunicationDevice
