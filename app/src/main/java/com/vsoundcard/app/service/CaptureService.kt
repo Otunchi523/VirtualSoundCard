@@ -75,7 +75,11 @@ class CaptureService : Service() {
         super.onCreate()
         createNotificationChannel()
         shizuku = ShizukuBridge(this, ::appendLog)
-        registrar = VirtualDeviceRegistrar(getSystemService(AudioManager::class.java), ::appendLog)
+        registrar = VirtualDeviceRegistrar(
+            this,
+            getSystemService(AudioManager::class.java),
+            ::appendLog
+        )
         router = CaptureRouter(getSystemService(AudioManager::class.java), ::appendLog)
         engine = AudioEngine(this, ::appendLog, { status -> publishStatus(status) }) {
             // 授权内录失败时的兜底：用 Shizuku 的特权（shell）内录
