@@ -303,6 +303,10 @@ class MainActivity : AppCompatActivity() {
             appendLog("场景=${config.scenario} 内录=${config.captureSystem} 监听=${config.monitorEnabled} 总线发布=${config.publishToBus}")
             appendLog("采集设备 id=${config.micDeviceId} 监听设备 id=${config.monitorDeviceId} 监听音量=${config.monitorVolume}")
             appendLog("虚拟总线可用=${status.busAvailable} 系统内录=${status.systemActive}")
+            appendLog(
+                "系统虚拟声卡=${status.virtualDeviceRegistered} id=${status.virtualDeviceId} " +
+                    "地址=${status.virtualDeviceAddress}"
+            )
             DeviceLister.list(audioManager).lineSequence().forEach { appendLog(it.trim()) }
             appendLog("自检完成")
         }
@@ -512,6 +516,16 @@ class MainActivity : AppCompatActivity() {
             add(getString(R.string.detail_publish, if (status.publishing) "开" else "关"))
             add(getString(R.string.detail_monitor, if (status.monitorActive) "开" else "关"))
             add(getString(R.string.detail_speaker, if (status.speakerActive) "开" else "关"))
+            add(
+                getString(
+                    R.string.detail_vdev,
+                    if (status.virtualDeviceRegistered) {
+                        getString(R.string.detail_vdev_ok, status.virtualDeviceId)
+                    } else {
+                        getString(R.string.detail_vdev_fail)
+                    }
+                )
+            )
             if (EngineConfig.isLiveScenario(config.scenario)) {
                 add(getString(R.string.detail_v2, status.v2Gain, status.v2Duck))
             }
