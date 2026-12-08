@@ -27,6 +27,12 @@ data class EngineConfig(
     val micDeviceId: Int = DEVICE_AUTO,
     /** 监听输出音量（1.0 = 原样）。 */
     val monitorVolume: Float = 1f,
+    /**
+     * 把虚拟总线设为系统通信设备。若直播伴侣用 VOICE_COMMUNICATION 录音，
+     * 它就会把总线当成麦克风 —— 这样处理后的声音就能直接进直播。
+     * 是否可用取决于 ROM（AudioManager 会拒绝非法设备类型）。
+     */
+    val useBusAsCommunicationDevice: Boolean = false,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
