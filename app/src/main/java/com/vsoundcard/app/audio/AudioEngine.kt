@@ -26,6 +26,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -78,6 +79,7 @@ class AudioEngine(
     private var sysRecord: AudioRecord? = null
     private var busTrack: AudioTrack? = null
     private var monitorTrack: AudioTrack? = null
+    private var speakerTrack: AudioTrack? = null
     private var writer: WavWriter? = null
     private var tempFile: File? = null
     private var projection: MediaProjection? = null
@@ -119,11 +121,15 @@ class AudioEngine(
 
         sampleRate = RATE
         micRecord = createMicRecord(sampleRate)
+        val micOkAt48k = micRecord != null
 
         if (shellSystemStream == null) {
             sysRecord = createSystemRecord(sampleRate)
-            if (sysRecord == null && sampleRate == RATE) {
-                log("48 kHz 不可用，切换到 44.1 kHz 重试")
+            if ((micRecord == null || sysRecord == null) && sampleRate == RATE) {
+                log(
+                    "48 kHz 不可用，切换到 44.1 kHz 重试" +
+                        "（麦克风=${micOkAt48k} 系统总线=${sysRecord != null}）"
+                )
                 releaseRecord(micRecord)
                 releaseRecord(sysRecord)
                 micRecord = null
@@ -151,6 +157,7 @@ class AudioEngine(
         registerDeviceCallback()
         refreshDevices()
         ensureMonitorTrack()
+        ensureSpeakerTrack()
 
         shellSystemStream?.let { stream ->
             shellThread = Thread({ shellReaderLoop(stream) }, "vsc-shell-capture").apply { start() }
@@ -201,6 +208,7 @@ class AudioEngine(
         releaseRecord(sysRecord); sysRecord = null
         releaseTrack(busTrack); busTrack = null
         releaseTrack(monitorTrack); monitorTrack = null
+        releaseTrack(speakerTrack); speakerTrack = null
         busDeviceId = NO_DEVICE
         monitorDeviceId = NO_DEVICE
 
@@ -235,6 +243,9 @@ class AudioEngine(
         }
         if (newConfig.monitorVolume != previous.monitorVolume) {
             applyMonitorVolume()
+        }
+        if (newConfig.speakerOutput != previous.speakerOutput) {
+            ensureSpeakerTrack()
         }
         if (newConfig.useBusAsCommunicationDevice != previous.useBusAsCommunicationDevice) {
             applyCommunicationDevice()
@@ -448,6 +459,41 @@ class AudioEngine(
     private fun applyMonitorVolume() {
         val volume = config.monitorVolume.coerceIn(0f, 2f)
         runCatching { monitorTrack?.setVolume(volume) }
+    }
+
+    /**
+     * 内置扬声器外放。
+     *
+     * 直播伴侣手机版只认真实麦克风设备：如果它采的是手机内置麦，那么我们必须
+     * 把声音从内置扬声器放出去，它才可能拾取到；USB 声卡内放则是另一条更干净的路。
+     */
+    private fun ensureSpeakerTrack() {
+        if (!config.speakerOutput) {
+            releaseTrack(speakerTrack)
+            speakerTrack = null
+            updateStatus(status.copy(speakerActive = false))
+            return
+        }
+        if (speakerTrack != null) return
+        val speaker = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        }.getOrNull()
+        val track = createTrack(
+            sampleRate,
+            AudioAttributes.USAGE_UNKNOWN,
+            speaker,
+            AudioAttributes.CONTENT_TYPE_SONIFICATION
+        )
+        if (track == null) {
+            log("无法创建内置扬声器输出")
+            updateStatus(status.copy(speakerActive = false))
+            return
+        }
+        track.play()
+        speakerTrack = track
+        log("已开启内置扬声器外放（直播伴侣若用内置麦采集，靠这条路进直播）")
+        updateStatus(status.copy(speakerActive = true))
     }
 
     /** 往监听设备（和虚拟总线）放一段 1 kHz 测试音，用来确认直播伴侣能收到声音。 */
@@ -720,6 +766,11 @@ class AudioEngine(
             }
 
             var mic = micBuf
+            if (config.micPreGainDb != 0f && micReady) {
+                // 前置增益：必须在 V2 噪声门之前，否则低电平的人声会被整段压成噪声
+                val preGain = 10f.pow(config.micPreGainDb / 20f)
+                for (i in 0 until CHUNK) micBuf[i] = (micBuf[i] * preGain).coerceIn(-1f, 1f)
+            }
             if (config.pitchEnabled && micReady) {
                 shifter.setSemitones(config.pitchSemitones)
                 shifter.process(micBuf, CHUNK, pitchedBuf)
@@ -773,6 +824,7 @@ class AudioEngine(
 
             busTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             monitorTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
+            speakerTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             writer?.let { runCatching { it.write(outShorts, outShorts.size) } }
 
             uplinkSink?.let { sink ->
