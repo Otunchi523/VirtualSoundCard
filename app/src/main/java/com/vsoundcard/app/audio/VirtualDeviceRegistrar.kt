@@ -174,22 +174,59 @@ class VirtualDeviceRegistrar(
             log("隐藏 API 豁免失败：取不到 VMRuntime 实例")
             return
         }
-        runCatching {
-            vmRuntime.getDeclaredMethod("setHiddenApiExemptions", Array<String>::class.java).invoke(
-                instance,
-                arrayOf(
-                    "Landroid/media/audiopolicy/AudioMix;",
-                    "Landroid/media/audiopolicy/AudioMixingRule;",
-                    "Landroid/media/audiopolicy/AudioPolicy;",
-                    "Landroid/media/audiopolicy/AudioPolicyConfig;",
-                    "Landroid/media/AudioAttributes\$Builder;",
-                    "Landroid/media/MediaProjection;"
-                )
-            )
-            log("隐藏 API 豁免已设置")
-        }.onFailure {
-            log("隐藏 API 豁免失败：${it.message}")
+        // setHiddenApiExemptions 有两个重载：Class... 与 String...。
+        // 不同 ROM 只保留其中一个，而且 Kotlin 里没法写 Array<Class<*>>::class.java，
+        // 所以运行时按参数类型去找重载。
+        val classNames = arrayOf(
+            "android.media.audiopolicy.AudioMix",
+            "android.media.audiopolicy.AudioMixingRule",
+            "android.media.audiopolicy.AudioPolicy",
+            "android.media.audiopolicy.AudioPolicyConfig",
+            "android.media.AudioAttributes\$Builder",
+            "android.media.MediaProjection"
+        )
+        val classes = classNames.mapNotNull { name ->
+            runCatching { Class.forName(name) }.getOrNull()
         }
+
+        fun findOverload(component: Class<*>): java.lang.reflect.Method? = vmRuntime.methods.firstOrNull {
+            it.name == "setHiddenApiExemptions" &&
+                it.parameterTypes.size == 1 &&
+                it.parameterTypes[0].isArray &&
+                it.parameterTypes[0].componentType == component
+        }
+
+        val classOverload = findOverload(Class::class.java)
+        if (classOverload != null) {
+            runCatching {
+                val array = java.lang.reflect.Array.newInstance(Class::class.java, classes.size)
+                classes.forEachIndexed { index, item -> java.lang.reflect.Array.set(array, index, item) }
+                classOverload.invoke(instance, array)
+            }.onSuccess {
+                log("隐藏 API 豁免已设置（Class... 重载，${classes.size} 个类）")
+                return
+            }.onFailure {
+                log("Class... 重载的豁免失败：${it.message}")
+            }
+        }
+
+        val stringOverload = findOverload(String::class.java)
+        if (stringOverload != null) {
+            runCatching {
+                val array = java.lang.reflect.Array.newInstance(String::class.java, classNames.size)
+                classNames.forEachIndexed { index, name ->
+                    java.lang.reflect.Array.set(array, index, "L${name.replace('.', '/')};")
+                }
+                stringOverload.invoke(instance, array)
+            }.onSuccess {
+                log("隐藏 API 豁免已设置（String... 重载）")
+                return
+            }.onFailure {
+                log("String... 重载的豁免也失败：${it.message}")
+            }
+        }
+
+        log("隐藏 API 豁免失败：两个重载都不可用")
     }
 
     /** 用 CAPTURE_PRESET 规则造混音规则 —— 这是得到输入型 REMOTE_SUBMIX 的关键。 */
