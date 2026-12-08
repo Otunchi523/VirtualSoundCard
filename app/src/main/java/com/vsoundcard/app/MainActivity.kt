@@ -19,9 +19,11 @@ import androidx.core.content.ContextCompat
 import com.vsoundcard.app.audio.EngineConfig
 import com.vsoundcard.app.audio.EngineStatus
 import com.vsoundcard.app.audio.V2Params
+import com.vsoundcard.app.audio.DeviceLister
 import com.vsoundcard.app.media.ProjectionActivity
 import com.vsoundcard.app.service.CaptureService
 import com.vsoundcard.app.shell.ShizukuBridge
+import com.vsoundcard.app.shell.ShizukuInstaller
 import com.vsoundcard.app.databinding.ActivityMainBinding
 import rikka.shizuku.Shizuku
 import java.util.Locale
@@ -37,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private val logs = ArrayDeque<String>()
     private var updatingUi = false
     private var monitorDevices: List<AudioDeviceInfo> = emptyList()
+    private val prefs by lazy { getSharedPreferences("vsc", Context.MODE_PRIVATE) }
 
     private val scenarioLabels = listOf(
         R.string.scenario_generic,
@@ -104,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         renderDevices()
         renderShizuku()
         renderScenario()
+        maybeOfferShizukuInstall()
 
         ContextCompat.registerReceiver(
             this,
@@ -263,6 +267,29 @@ class MainActivity : AppCompatActivity() {
                 output.lineSequence().take(60).forEach { appendLog(it.trim()) }
             }
         }
+
+        binding.btnDevices.setOnClickListener {
+            appendLog("=== 音频设备 ===")
+            DeviceLister.list(audioManager).lineSequence().forEach { appendLog(it.trim()) }
+        }
+
+        binding.btnShizukuInstall.setOnClickListener {
+            ShizukuInstaller.install(this, ::appendLog)
+        }
+
+        binding.btnShizukuDownload.setOnClickListener {
+            ShizukuInstaller.downloadLatestAndInstall(this, ::appendLog)
+        }
+
+        binding.btnShizukuOpen.setOnClickListener {
+            if (!ShizukuInstaller.openManager(this)) {
+                appendLog("打不开 Shizuku，请先安装")
+            }
+        }
+
+        binding.btnShizukuCommand.setOnClickListener {
+            ShizukuInstaller.copyStartCommand(this, ::appendLog)
+        }
     }
 
     // ------------------------------------------------------------------ actions
@@ -322,8 +349,11 @@ class MainActivity : AppCompatActivity() {
         config = if (EngineConfig.isLiveScenario(scenario)) {
             config.copy(
                 scenario = scenario,
+                // 不内录系统声：否则直播伴侣自己的播放声会被混回来
                 captureSystem = false,
-                monitorEnabled = false,
+                // 保持监听打开，方便确认声音已经出来（外接麦克风不会回授到扬声器）
+                monitorEnabled = true,
+                // 必须发布到虚拟总线，直播伴侣（或其系统音频采集）才能取到
                 publishToBus = true,
                 captureMic = true,
                 pitchEnabled = false
@@ -411,12 +441,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderShizuku() {
         val ready = shizuku.isReady
+        val installed = ShizukuInstaller.isInstalled(this)
         binding.tvShizuku.text = shizuku.stateLabel()
         binding.btnShizukuPermission.visibility =
-            if (shizuku.isInstalled && !ready) android.view.View.VISIBLE else android.view.View.GONE
+            if (installed && !ready) android.view.View.VISIBLE else android.view.View.GONE
+        binding.btnShizukuInstall.visibility =
+            if (installed) android.view.View.GONE else android.view.View.VISIBLE
+        binding.btnShizukuOpen.visibility =
+            if (installed) android.view.View.VISIBLE else android.view.View.GONE
         binding.btnDiagnostics.isEnabled = ready
         binding.swShellCapture.isEnabled = ready
         binding.swInjectCall.isEnabled = ready
+    }
+
+    /** 首次启动时询问是否安装内置的 Shizuku（系统不允许静默安装）。 */
+    private fun maybeOfferShizukuInstall() {
+        if (ShizukuInstaller.isInstalled(this)) return
+        if (prefs.getBoolean("shizuku_prompted", false)) return
+        prefs.edit().putBoolean("shizuku_prompted", true).apply()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.shizuku_install_title)
+            .setMessage(R.string.shizuku_install_message)
+            .setPositiveButton(R.string.action_install_now) { _, _ ->
+                ShizukuInstaller.install(this, ::appendLog)
+            }
+            .setNegativeButton(R.string.action_later, null)
+            .show()
     }
 
     private fun renderDevices() {
