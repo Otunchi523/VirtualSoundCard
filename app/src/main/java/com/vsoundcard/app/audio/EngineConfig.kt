@@ -23,6 +23,10 @@ data class EngineConfig(
     val injectToCall: Boolean = false,
     /** 直播场景：generic / douyin / channels。 */
     val scenario: String = SCENARIO_GENERIC,
+    /** 采集用的麦克风设备 id，[DEVICE_AUTO] 表示跟随系统默认。 */
+    val micDeviceId: Int = DEVICE_AUTO,
+    /** 监听输出音量（1.0 = 原样）。 */
+    val monitorVolume: Float = 1f,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
