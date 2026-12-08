@@ -152,6 +152,25 @@ App 里对应「把虚拟总线设为通信设备（直播伴侣当麦克风用�
 
 > Android 11+ 有包可见性限制：不在 manifest 里声明 `<queries>` 的话 `getPackageInfo()` 查不到 Shizuku，会误判成「未安装」。本项目已声明。
 
+## 注册系统虚拟声卡（v1.7.0 新增）
+
+这是让**别的 App 把它当麦克风选**的正路，链路完全不经过扬声器：
+
+```
+外接麦克风 → V2 处理 → IN_REMOTE_SUBMIX 虚拟声卡 → 直播伴侣（麦克风选 Remote Submix）→ 平台
+```
+
+实现按 AOSP `media/java/android/media/audiopolicy/` 的机制（`VirtualDeviceRegistrar`）：
+
+1. `VMRuntime.setHiddenApiExemptions` 豁免 `android.media.audiopolicy.*`（非 SDK）。
+2. 混音规则用 **`RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET`** —— `AudioMixingRule.getTargetMixType()` 只有在这种规则下才返回 `MIX_TYPE_RECORDERS`，系统才会把它认领成 **IN_REMOTE_SUBMIX（输入设备）**；用 `RULE_MATCH_ATTRIBUTE_USAGE` 只会得到输出设备。
+3. `AudioMix` 的路由标志必须是 `ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER`（0x3），且带 RENDER 时必须 `setDevice(...)`，否则 `build()` 抛异常。
+4. `AudioPolicy.Builder.setMediaProjection(projection)` —— AOSP 原文：*A MediaProjection that can project audio allows to register an audio policy LOOPBACK|RENDER **without the MODIFY_AUDIO_ROUTING permission***。**普通安装 + 录屏授权即可，不需要平台签名。**
+5. `AudioPolicy.createAudioTrackSource(mix)` 返回绑定了混音的 `AudioTrack`，往里写 PCM 就是把声音送进虚拟声卡。
+6. `AudioManager.registerAudioPolicy(policy)` 注册后，系统设备列表里会出现新的 REMOTE_SUBMIX 输入设备 → **直播伴侣的麦克风下拉里选它**。
+
+注册成功与否完全取决于 ROM（华为改过音频策略，AOSP 里没装远程混音 HAL 的机器会报 `Unable to find audio module for submix`）。App 会把每一步的结果打进日志，包括具体卡在哪一步。
+
 ## 直播伴侣怎么取到声音
 
 **抖音直播伴侣手机版（`com.ss.android.ugc.livepro`）的音频设置里只能选真实麦克风/声卡**（"系统音频"通道是 PC 版才有），而 Android 的 `TYPE_REMOTE_SUBMIX` 又是**输出**设备、不会出现在别的 App 的麦克风列表里。
