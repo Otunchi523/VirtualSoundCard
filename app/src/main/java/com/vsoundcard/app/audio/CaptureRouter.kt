@@ -83,7 +83,8 @@ class CaptureRouter(
         notes += if (preferredOk) {
             "采集预设已重定向到虚拟声卡"
         } else {
-            "采集预设重定向失败：需要 MODIFY_AUDIO_ROUTING（signature|privileged），普通安装拿不到"
+            "采集预设重定向失败：需要 MODIFY_AUDIO_ROUTING（signature|privileged），普通安装拿不到；" +
+                "不过这一步不是必须的 —— 虚拟声卡注入器（injector）不靠它也能顶替直播伴侣的采集源"
         }
 
         val detail = notes.joinToString("；")
@@ -92,22 +93,30 @@ class CaptureRouter(
     }
 
     /**
-     * `setCommunicationDevice` 只接受输出设备，而且类型必须在系统白名单里。
+     * 把系统通信设备指向 [device]。
      *
-     * 虚拟声卡（REMOTE_SUBMIX）不在白名单，所以这一步注定失败 —— 但还是试一次，
-     * 有些 ROM 改过白名单。
+     * AOSP 的 AudioService 里有一张白名单 `VALID_COMMUNICATION_DEVICE_TYPES`
+     * （内置听筒/扬声器、蓝牙、有线耳机、USB、助听器、HDMI…），**REMOTE_SUBMIX 不在里面**，
+     * 而且这个 API 只接受**输出**设备。所以拿虚拟声卡去设通信设备注定被拒，
+     * 这里直接跳过，别再白跑一趟。
      */
-    fun setCommunicationDevice(device: AudioDeviceInfo): Boolean = runCatching {
-        val ok = audioManager.setCommunicationDevice(device)
-        if (ok) {
-            log("通信设备已设为 ${device.productName} (id=${device.id})")
-        } else {
-            log("系统拒绝了通信设备设置（${device.productName} id=${device.id}）")
+    fun setCommunicationDevice(device: AudioDeviceInfo): Boolean {
+        if (device.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX) {
+            log("通信设备这条路走不通：系统白名单里没有 REMOTE_SUBMIX（且该 API 只接受输出设备）")
+            return false
         }
-        ok
-    }.onFailure {
-        log("设置通信设备失败：${it.javaClass.simpleName}: ${it.message}")
-    }.getOrDefault(false)
+        return runCatching {
+            val ok = audioManager.setCommunicationDevice(device)
+            if (ok) {
+                log("通信设备已设为 ${device.productName} (id=${device.id})")
+            } else {
+                log("系统拒绝了通信设备设置（${device.productName} id=${device.id}）")
+            }
+            ok
+        }.onFailure {
+            log("设置通信设备失败：${it.javaClass.simpleName}: ${it.message}")
+        }.getOrDefault(false)
+    }
 
     /**
      * 把某个采集预设的默认设备换成我们的虚拟声卡。
