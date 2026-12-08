@@ -25,6 +25,7 @@ import com.vsoundcard.app.audio.EngineConfig
 import com.vsoundcard.app.audio.EngineSources
 import com.vsoundcard.app.audio.EngineStatus
 import com.vsoundcard.app.audio.VirtualDeviceRegistrar
+import com.vsoundcard.app.audio.CaptureRouter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import com.vsoundcard.app.shell.ShizukuBridge
@@ -55,6 +56,7 @@ class CaptureService : Service() {
     private lateinit var engine: AudioEngine
     private lateinit var shizuku: ShizukuBridge
     private lateinit var registrar: VirtualDeviceRegistrar
+    private lateinit var router: CaptureRouter
     private val mainHandler = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var started = false
@@ -74,6 +76,7 @@ class CaptureService : Service() {
         createNotificationChannel()
         shizuku = ShizukuBridge(this, ::appendLog)
         registrar = VirtualDeviceRegistrar(getSystemService(AudioManager::class.java), ::appendLog)
+        router = CaptureRouter(getSystemService(AudioManager::class.java), ::appendLog)
         engine = AudioEngine(this, ::appendLog, { status -> publishStatus(status) }) {
             // 授权内录失败时的兜底：用 Shizuku 的特权（shell）内录
             if (!shizuku.isReady) return@AudioEngine null
@@ -164,12 +167,23 @@ class CaptureService : Service() {
         engine.setVirtualDevice(result.registered, result.deviceId, result.deviceAddress)
         appendLog(
             if (result.registered) {
-                "虚拟声卡注册：${result.detail} id=${result.deviceId} 地址=${result.deviceAddress}" +
-                    "（请到直播伴侣里把麦克风选成 Remote Submix）"
+                "虚拟声卡注册：${result.detail} id=${result.deviceId} 地址=${result.deviceAddress}"
             } else {
                 "虚拟声卡注册失败：${result.detail}（可退回扬声器外放 / USB 声卡内放）"
             }
         )
+        // 注册成功后，把系统的采集重定向到虚拟声卡 ——
+        // 直播伴侣的语音通道就会改从我们这里取音频，不再采房间原声。
+        val submix = router.findSubmix()
+        if (result.registered && submix != null) {
+            val redirect = router.redirectTo(submix)
+            appendLog("采集重定向结果：${redirect.detail}")
+            appendLog(
+                "请确认：${router.report(result.deviceId).lines().take(6).joinToString(" | ")}"
+            )
+        } else {
+            appendLog("没有可用的虚拟声卡设备，暂时无法把直播伴侣的采集重定向过来")
+        }
     }
 
     /**
@@ -212,6 +226,7 @@ class CaptureService : Service() {
         engine.stop()
         engine.setSubmixSink(null)
         if (::registrar.isInitialized) registrar.release()
+        if (::router.isInitialized) router.reset()
         runCatching { shellCapture?.destroy() }
         shellCapture = null
         runCatching { shellInjection?.destroy() }
