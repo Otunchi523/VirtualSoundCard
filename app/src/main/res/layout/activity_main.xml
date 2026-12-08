@@ -83,6 +83,12 @@
             android:text="@string/opt_publish_bus" />
 
         <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swBusAsCommDevice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/opt_bus_as_comm_device" />
+
+        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/swMonitor"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
