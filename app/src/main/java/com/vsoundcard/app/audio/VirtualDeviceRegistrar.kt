@@ -133,24 +133,9 @@ class VirtualDeviceRegistrar(
             log("没有隐藏 API 豁免也不一定失败：audiopolicy 属于灰名单，正常反射调用即可")
         }
 
-        // 1) players mix (USAGE_MEDIA): the entry point for injecting our processed audio.
-        val players = buildRule(RULE_MATCH_ATTRIBUTE_USAGE, USAGE_MEDIA)
-        if (players == null) {
-            return fail("failed to build the USAGE mixing rule")
-        }
-        val playersMix = buildMix(players, sampleRate)
-        if (playersMix == null) {
-            return fail("failed to build the players mix")
-        }
-        val playersPolicy = buildPolicy(playersMix, projection)
-        if (playersPolicy == null) {
-            return fail("failed to build the players audio policy")
-        }
-        policies += playersPolicy
-        log("players mix (USAGE_MEDIA) registration: ${registerPolicy(playersPolicy, projection)}")
-
-        // 2) recorders mix (CAPTURE_PRESET = VOICE_COMMUNICATION): this is the one that
-        //    creates an **input-type** REMOTE_SUBMIX other apps can select.
+        // 1) recorders mix (CAPTURE_PRESET = VOICE_COMMUNICATION)：**最关键的一条**。
+        //    AOSP 叫它 injector —— 它会顶替所有用 VOICE_COMMUNICATION 采集的 App 的音源，
+        //    直播伴侣正是这一类（source=7）。先注册它，后面的可选。
         val before = inputSubmixIds()
         val recorders = buildRule(RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, CAPTURE_PRESET_VOICE_COMMUNICATION)
         if (recorders == null) {
@@ -166,9 +151,22 @@ class VirtualDeviceRegistrar(
         }
         policies += recordersPolicy
         log(
-            "recorders mix (CAPTURE_PRESET=VOICE_COMMUNICATION) registration: " +
+            "recorders mix (CAPTURE_PRESET=VOICE_COMMUNICATION, injector) registration: " +
                 registerPolicy(recordersPolicy, projection)
         )
+
+        // 2) players mix (USAGE_MEDIA)：可选，只用来把 submix 录下来做载波自检。
+        //    它失败不影响注入器，所以不能在这里就返回失败。
+        var playersPolicy: Any? = null
+        var playersMix: Any? = null
+        runCatching {
+            val players = buildRule(RULE_MATCH_ATTRIBUTE_USAGE, USAGE_MEDIA)
+            if (players == null) return@runCatching
+            playersMix = buildMix(players, sampleRate) ?: return@runCatching
+            playersPolicy = buildPolicy(playersMix!!, projection) ?: return@runCatching
+            policies += playersPolicy!!
+            log("players mix (USAGE_MEDIA) registration: ${registerPolicy(playersPolicy!!, projection)}")
+        }.onFailure { log("players mix (optional) failed: ${describe(it)}") }
 
         // Find the input-type REMOTE_SUBMIX that just appeared.
         val after = inputSubmixIds()
@@ -189,7 +187,9 @@ class VirtualDeviceRegistrar(
         // 注入轨来自 recorders 混音（AOSP：AudioTrack 只能注入 MIX_TYPE_RECORDERS 的混音），
         // 监听轨来自 players 混音（AOSP：AudioRecord 只能读 MIX_TYPE_PLAYERS 的混音）。
         submixTrack = createTrackSource(recordersPolicy, recordersMix)
-        captureSink = createRecordSink(playersPolicy, playersMix)
+        if (playersPolicy != null && playersMix != null) {
+            captureSink = createRecordSink(playersPolicy!!, playersMix!!)
+        }
         mix = recordersMix
         registered = true
         deviceId = device.id
