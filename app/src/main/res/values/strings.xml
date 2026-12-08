@@ -56,6 +56,12 @@
     <string name="opt_pitch">麦克风变声</string>
 
     <string name="label_monitor_device">监听设备</string>
+    <string name="label_mic_device">采集麦克风设备</string>
+    <string name="label_monitor_volume">监听输出音量 %1$d%%</string>
+    <string name="label_monitor_volume_short">监听输出音量</string>
+    <string name="section_selfcheck">链路自检</string>
+    <string name="action_test_tone">播 5 秒测试音（1 kHz）</string>
+    <string name="action_self_check">直播链路自检</string>
     <string name="label_system_gain">系统声音增益 %1$d%%</string>
     <string name="label_mic_gain">麦克风增益 %1$d%%</string>
     <string name="label_pitch">变调 %1$.1f 个半音</string>
@@ -99,7 +105,7 @@
     <string name="action_install_now">安装</string>
     <string name="action_later">以后再说</string>
 
-    <string name="takeup_hint">直播伴侣取音三选一：\n① 直播伴侣支持系统音频/内放采集 → 在里面选「系统声音」；\n② USB 声卡带内放 → 本 App 监听设备选该 USB 设备，直播伴侣选同一个 USB 麦克风；\n③ 都不行 → 本 App 监听设备选内置扬声器，直播伴侣用内置麦克风（会有回声）。</string>
+    <string name="takeup_hint">直播伴侣（手机版）只能选真实麦克风，所以处理后的声音必须「绕回」某个真实麦克风：\n① USB 声卡带内放/MONITOR → 本 App「采集麦克风设备」选该声卡、「监听设备」选该声卡输出，直播伴侣也选该声卡麦克风（最干净）；\n② 声卡没有内放 → 本 App「监听设备」选手机内置扬声器，直播伴侣用手机内置麦克风（会有回声）；\n③ 直播伴侣若支持系统音频采集 → 本 App 打开「发布到虚拟总线」即可。\n先用「播 5 秒测试音」确认直播伴侣那边听得到，再调 V2 参数。</string>
 
     <string name="about_capability">非 root 下 Android 不允许一个 App 替换另一个 App 的麦克风输入。本 App 提供的是：系统播放声的合法内录、麦克风变声、可被协作 App 消费的系统虚拟总线，以及本地混音录音。要让微信 / Discord 直接把本 App 当麦克风，仍需目标 App 自身支持内录通道。</string>
     <string name="about_shizuku_detected">Shizuku 已就绪：可以启用 shell 内录与通话注入。</string>
