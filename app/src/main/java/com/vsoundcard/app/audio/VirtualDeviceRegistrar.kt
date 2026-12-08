@@ -153,9 +153,28 @@ class VirtualDeviceRegistrar(
     // ------------------------------------------------------------------ 反射实现
 
     private fun exemptHiddenApis() {
+        // VMRuntime 的取法在不同 ROM 上不一样：AOSP 里是 getRuntime()，
+        // 有的 ROM 改成了 getInstance()。两条都试。
+        val vmRuntime = Class.forName("dalvik.system.VMRuntime")
+        var instance: Any? = null
+        for (name in arrayOf("getRuntime", "getInstance")) {
+            runCatching {
+                val method = vmRuntime.getDeclaredMethod(name)
+                method.isAccessible = true
+                method.invoke(null)
+            }.onSuccess {
+                instance = it
+                log("VMRuntime 实例获取方式：$name")
+            }.onFailure {
+                log("$name 取 VMRuntime 失败：${it.message}")
+            }
+            if (instance != null) break
+        }
+        if (instance == null) {
+            log("隐藏 API 豁免失败：取不到 VMRuntime 实例")
+            return
+        }
         runCatching {
-            val vmRuntime = Class.forName("dalvik.system.VMRuntime")
-            val instance = vmRuntime.getDeclaredMethod("getInstance").invoke(null)
             vmRuntime.getDeclaredMethod("setHiddenApiExemptions", Array<String>::class.java).invoke(
                 instance,
                 arrayOf(
