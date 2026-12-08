@@ -56,6 +56,8 @@
     <string name="opt_capture_system">捕获系统声音（内录其他 App）</string>
     <string name="opt_capture_mic">采集麦克风</string>
     <string name="opt_publish_bus">发布到虚拟总线 REMOTE_SUBMIX</string>
+    <string name="opt_publish_media">发布时用 USAGE_MEDIA（进内录混音，输入型声卡里才有声音）</string>
+    <string name="opt_global_mic_mute">全局静音麦克风（掐掉房间原声，防被判违规）</string>
     <string name="opt_monitor">监听输出（扬声器 / 耳机 / 蓝牙）</string>
     <string name="opt_pitch">麦克风变声</string>
 
@@ -96,7 +98,7 @@
     <string name="error_mic_permission">需要麦克风权限才能采集人声</string>
 
     <string name="opt_shell_capture">用 shell 权限内录系统声音（Shizuku）</string>
-    <string name="opt_bus_as_comm_device">把虚拟总线设为通信设备（直播伴侣当麦克风用）</string>
+    <string name="opt_bus_as_comm_device">尝试把虚拟声卡设为系统通信设备（多数 ROM 会拒绝）</string>
     <string name="opt_speaker_output">同时外放到手机内置扬声器（直播伴侣用内置麦时必需）</string>
     <string name="label_mic_pre_gain">麦克风前置增益 %1$.0f dB</string>
     <string name="label_mic_pre_gain_short">麦克风前置增益（作用在噪声门之前）</string>
