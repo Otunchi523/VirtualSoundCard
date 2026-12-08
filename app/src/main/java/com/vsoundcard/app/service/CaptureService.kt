@@ -24,6 +24,9 @@ import com.vsoundcard.app.audio.AudioEngine
 import com.vsoundcard.app.audio.EngineConfig
 import com.vsoundcard.app.audio.EngineSources
 import com.vsoundcard.app.audio.EngineStatus
+import com.vsoundcard.app.audio.VirtualDeviceRegistrar
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import com.vsoundcard.app.shell.ShizukuBridge
 import rikka.shizuku.ShizukuRemoteProcess
 import java.io.InputStream
@@ -51,6 +54,7 @@ class CaptureService : Service() {
 
     private lateinit var engine: AudioEngine
     private lateinit var shizuku: ShizukuBridge
+    private lateinit var registrar: VirtualDeviceRegistrar
     private val mainHandler = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var started = false
@@ -69,6 +73,7 @@ class CaptureService : Service() {
         super.onCreate()
         createNotificationChannel()
         shizuku = ShizukuBridge(this, ::appendLog)
+        registrar = VirtualDeviceRegistrar(getSystemService(AudioManager::class.java), ::appendLog)
         engine = AudioEngine(this, ::appendLog, { status -> publishStatus(status) }) {
             // 授权内录失败时的兜底：用 Shizuku 的特权（shell）内录
             if (!shizuku.isReady) return@AudioEngine null
@@ -136,8 +141,35 @@ class CaptureService : Service() {
         started = true
         engine.updateV2Params(Prefs.readV2(this))
         engine.start(buildSources(token))
+        registerVirtualDevice(token)
         updateNotification(getString(R.string.status_running))
         publishStatus()
+    }
+
+    /**
+     * 向系统注册一块真正的虚拟声卡（IN_REMOTE_SUBMIX 输入设备）。
+     *
+     * 靠录屏授权的投影令牌就能免掉 MODIFY_AUDIO_ROUTING 这个签名级权限，
+     * 普通安装即可。注册成功后，直播伴侣在麦克风列表里就能看到
+     * 「Remote Submix」，把它选上就能采到我们处理后的音频。
+     */
+    private fun registerVirtualDevice(projection: MediaProjection) {
+        val speaker = runCatching {
+            getSystemService(AudioManager::class.java)
+                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        }.getOrNull()
+        val result = registrar.register(projection, engine.activeSampleRate, speaker)
+        engine.setSubmixSink(if (result.registered) registrar.submixTrack else null)
+        engine.setVirtualDevice(result.registered, result.deviceId, result.deviceAddress)
+        appendLog(
+            if (result.registered) {
+                "虚拟声卡注册：${result.detail} id=${result.deviceId} 地址=${result.deviceAddress}" +
+                    "（请到直播伴侣里把麦克风选成 Remote Submix）"
+            } else {
+                "虚拟声卡注册失败：${result.detail}（可退回扬声器外放 / USB 声卡内放）"
+            }
+        )
     }
 
     /**
@@ -178,6 +210,8 @@ class CaptureService : Service() {
     private fun stopEverything() {
         started = false
         engine.stop()
+        engine.setSubmixSink(null)
+        if (::registrar.isInitialized) registrar.release()
         runCatching { shellCapture?.destroy() }
         shellCapture = null
         runCatching { shellInjection?.destroy() }
