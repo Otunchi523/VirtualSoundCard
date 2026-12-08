@@ -39,6 +39,8 @@
     <string name="v2_duck_recover">duck 恢复平滑</string>
 
     <string name="detail_v2">V2 链路：gain=%1$.3f duck=%2$.3f</string>
+    <string name="detail_mic_level">麦克风电平：%1$.1f dBFS</string>
+    <string name="detail_mic_low">⚠ 电平低于噪声门限 %1$.3f，人声会被当成噪声压到 22%%。请调高声卡增益，或把「噪声门限 noiseThreshold」调小。</string>
 
     <string name="section_routing">输入与路由</string>
     <string name="section_mixing">混音</string>
