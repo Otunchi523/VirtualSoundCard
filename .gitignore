@@ -15,3 +15,6 @@ toolchain/
 gradle/wrapper/gradle-wrapper.jar
 gradlew
 gradlew.bat
+
+# V2 对拍用的音频由 tools/v2_signal.py 生成
+tools/*.wav
