@@ -108,7 +108,11 @@ CI 配置见 `ci/build-apk.yml`（复制到 `.github/workflows/build-apk.yml` �
 
 ## Shizuku 增强（免 root 的 shell 权限）
 
-App 会检测 Shizuku 是否已安装，安装后可以给本 App 授权。拿到 shell 权限后解锁三件事：
+**App 内置了官方签名的 Shizuku v13.6.0 安装包**（`app/src/main/assets/shizuku.apk`，Rikka 官方签名，SHA-256 `268b5590…db30`）。首启会询问是否安装，Shizuku 区块也有「安装内置 Shizuku」按钮，一键释放安装包并调起系统安装器。
+
+> Android 不允许应用静默安装其它应用（`INSTALL_PACKAGES` 是系统级权限），所以「装完本 APK 就自动装好 Shizuku」在系统层面做不到；能做到的最接近形态就是**内置安装包 + 一键调起系统安装器**，用户点一次「安装」即可。
+
+装好后在 Shizuku 里给本 App 授权，拿到 shell 权限后解锁三件事：
 
 - **特权内录**：`CAPTURE_AUDIO_OUTPUT` 让 shell 进程能直接开 `REMOTE_SUBMIX`，录到普通 App 录不到的内容（受 DRM 保护、被 `allowAudioPlaybackCapture="false"` 排除的流等）。界面开关「用 shell 权限内录系统声音」。
 - **通话注入**：shell 进程用 `USAGE_VOICE_COMMUNICATION`（映射到 `STREAM_VOICE_CALL`）把混合音频送进通话上行链路。界面开关「把混合音频注入蜂窝通话」。
@@ -128,6 +132,23 @@ App 会检测 Shizuku 是否已安装，安装后可以给本 App 授权。拿�
 > **依赖版本说明**：用 `dev.rikka.shizuku:api:12.2.0`，因为 13.x 把 `Shizuku.newProcess(...)` 收成了 private 且不再公开 AIDL，12.2.0 是最后一个公开暴露该方法的版本。
 >
 > 开启步骤：安装 Shizuku（无线调试启动；root 设备可开机启动）→ 在 Shizuku 里给本 App 授权 → 在本 App 界面打开对应开关。
+>
+> **免 root 启动 Shizuku 的命令**（App 内有「复制无线调试启动命令」按钮）：
+> ```sh
+> apk_path=$(pm path moe.shizuku.privileged.api) && apk_path=${apk_path#package:} && $(dirname $apk_path)/lib/*/libshizuku.so
+> ```
+
+## 直播伴侣怎么取到声音
+
+Android 的 `TYPE_REMOTE_SUBMIX` 是**输出**设备，不会出现在别的 App 的麦克风列表里，所以直播伴侣不会直接看到我们这个"虚拟声卡"。三条可行路径：
+
+| 方式 | 本 App 侧 | 直播伴侣侧 |
+| --- | --- | --- |
+| ① 直播伴侣支持系统音频/内放采集 | 发布到虚拟总线（`USAGE_UNKNOWN`，在 AOSP 的可采集 usage 列表内） | 选「系统声音 / 内放」 |
+| ② USB 声卡带内放 | 监听设备选该 USB 音频设备 | 选同一个 USB 麦克风 |
+| ③ 兜底：扬声器拾音 | 监听设备选内置扬声器 | 用内置麦克风（会有回声） |
+
+App 里「列出所有音频输入/输出设备」按钮可以直接看当前设备列表。
 
 ## 已知限制
 
