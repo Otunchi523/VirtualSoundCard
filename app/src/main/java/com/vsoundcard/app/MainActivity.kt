@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private val logs = ArrayDeque<String>()
     private var updatingUi = false
     private var monitorDevices: List<AudioDeviceInfo> = emptyList()
+    private var micDevices: List<AudioDeviceInfo> = emptyList()
     private val prefs by lazy { getSharedPreferences("vsc", Context.MODE_PRIVATE) }
 
     private val scenarioLabels = listOf(
@@ -235,6 +236,52 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
+        binding.spinMicDevice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                if (updatingUi) return
+                val deviceId = if (position == 0) {
+                    EngineConfig.DEVICE_AUTO
+                } else {
+                    micDevices.getOrNull(position - 1)?.id ?: EngineConfig.DEVICE_AUTO
+                }
+                config = config.copy(micDeviceId = deviceId)
+                pushConfig()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        binding.sbMonitorVolume.setOnSeekBarChangeListener(object : SimpleSeekBarListener() {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                config = config.copy(monitorVolume = progress / 100f)
+                binding.tvMonitorVolume.text = getString(R.string.label_monitor_volume, progress)
+                pushConfig()
+            }
+        })
+
+        binding.btnTestTone.setOnClickListener {
+            if (!status.running) {
+                appendLog("请先启动虚拟声卡")
+                return@setOnClickListener
+            }
+            val intent = Intent(this, CaptureService::class.java)
+                .setAction(Bridge.ACTION_TEST_TONE)
+                .putExtra(CaptureService.EXTRA_TEST_SECONDS, 5)
+            runCatching { startService(intent) }
+            appendLog("已下发 5 秒测试音，请确认直播伴侣那边能不能听到")
+        }
+
+        binding.btnSelfCheck.setOnClickListener {
+            appendLog("=== 链路自检 ===")
+            appendLog("Android ${android.os.Build.VERSION.RELEASE} / API ${android.os.Build.VERSION.SDK_INT}")
+            appendLog("场景=${config.scenario} 内录=${config.captureSystem} 监听=${config.monitorEnabled} 总线发布=${config.publishToBus}")
+            appendLog("采集设备 id=${config.micDeviceId} 监听设备 id=${config.monitorDeviceId} 监听音量=${config.monitorVolume}")
+            appendLog("虚拟总线可用=${status.busAvailable} 系统内录=${status.systemActive}")
+            DeviceLister.list(audioManager).lineSequence().forEach { appendLog(it.trim()) }
+            appendLog("自检完成")
+        }
+
         binding.spinScenario.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
                 if (updatingUi) return
@@ -333,9 +380,11 @@ class MainActivity : AppCompatActivity() {
         binding.sbSystemGain.progress = (config.systemGain * 100).toInt()
         binding.sbMicGain.progress = (config.micGain * 100).toInt()
         binding.sbPitch.progress = (config.pitchSemitones * 10).toInt()
+        binding.sbMonitorVolume.progress = (config.monitorVolume * 100).toInt()
         binding.tvSystemGain.text = getString(R.string.label_system_gain, (config.systemGain * 100).toInt())
         binding.tvMicGain.text = getString(R.string.label_mic_gain, (config.micGain * 100).toInt())
         binding.tvPitch.text = getString(R.string.label_pitch, config.pitchSemitones)
+        binding.tvMonitorVolume.text = getString(R.string.label_monitor_volume, (config.monitorVolume * 100).toInt())
         updatingUi = false
     }
 
@@ -473,6 +522,7 @@ class MainActivity : AppCompatActivity() {
         monitorDevices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .filter { it.type != AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
             .sortedBy { it.type }
+        micDevices = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).sortedBy { it.type }
 
         val labels = mutableListOf(getString(R.string.device_auto))
         labels += monitorDevices.map { describe(it) }
@@ -487,6 +537,19 @@ class MainActivity : AppCompatActivity() {
             if (pos >= 0) pos + 1 else 0
         }
         binding.spinMonitorDevice.setSelection(index)
+
+        val micLabels = mutableListOf(getString(R.string.device_auto))
+        micLabels += micDevices.map { describe(it) }
+        val micAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, micLabels)
+        micAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        binding.spinMicDevice.adapter = micAdapter
+        val micIndex = if (config.micDeviceId == EngineConfig.DEVICE_AUTO) {
+            0
+        } else {
+            val pos = micDevices.indexOfFirst { it.id == config.micDeviceId }
+            if (pos >= 0) pos + 1 else 0
+        }
+        binding.spinMicDevice.setSelection(micIndex)
         updatingUi = false
     }
 
