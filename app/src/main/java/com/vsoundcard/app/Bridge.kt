@@ -11,6 +11,7 @@ object Bridge {
     const val ACTION_START = "com.vsoundcard.app.action.START"
     const val ACTION_STOP = "com.vsoundcard.app.action.STOP"
     const val ACTION_UPDATE = "com.vsoundcard.app.action.UPDATE"
+    const val ACTION_TEST_TONE = "com.vsoundcard.app.action.TEST_TONE"
     const val ACTION_STATUS = "com.vsoundcard.app.action.STATUS"
     const val ACTION_LOG = "com.vsoundcard.app.action.LOG"
 
@@ -31,6 +32,8 @@ object Bridge {
     private const val EXTRA_SHELL_CAPTURE = "cfg_shell_capture"
     private const val EXTRA_INJECT_CALL = "cfg_inject_call"
     private const val EXTRA_SCENARIO = "cfg_scenario"
+    private const val EXTRA_MIC_DEVICE = "cfg_mic_device"
+    private const val EXTRA_MONITOR_VOLUME = "cfg_monitor_volume"
 
     private const val ST_RUNNING = "st_running"
     private const val ST_BUS_AVAILABLE = "st_bus_available"
@@ -61,6 +64,8 @@ object Bridge {
         putExtra(EXTRA_SHELL_CAPTURE, config.useShellCapture)
         putExtra(EXTRA_INJECT_CALL, config.injectToCall)
         putExtra(EXTRA_SCENARIO, config.scenario)
+        putExtra(EXTRA_MIC_DEVICE, config.micDeviceId)
+        putExtra(EXTRA_MONITOR_VOLUME, config.monitorVolume)
     }
 
     fun readConfig(intent: Intent): EngineConfig = EngineConfig(
@@ -77,6 +82,8 @@ object Bridge {
         useShellCapture = intent.getBooleanExtra(EXTRA_SHELL_CAPTURE, false),
         injectToCall = intent.getBooleanExtra(EXTRA_INJECT_CALL, false),
         scenario = intent.getStringExtra(EXTRA_SCENARIO) ?: EngineConfig.SCENARIO_GENERIC,
+        micDeviceId = intent.getIntExtra(EXTRA_MIC_DEVICE, EngineConfig.DEVICE_AUTO),
+        monitorVolume = intent.getFloatExtra(EXTRA_MONITOR_VOLUME, 1f),
     )
 
     fun putStatus(intent: Intent, status: EngineStatus): Intent = intent.apply {
