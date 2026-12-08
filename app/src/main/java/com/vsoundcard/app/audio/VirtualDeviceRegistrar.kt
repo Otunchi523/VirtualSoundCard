@@ -130,7 +130,7 @@ class VirtualDeviceRegistrar(
 
         val exemption = HiddenApiExemption.ensure(log)
         if (!exemption.ok) {
-            log("Hidden API waiver failed, the virtual sound card will most likely not register")
+            log("没有隐藏 API 豁免也不一定失败：audiopolicy 属于灰名单，正常反射调用即可")
         }
 
         // 1) players mix (USAGE_MEDIA): the entry point for injecting our processed audio.
@@ -243,7 +243,6 @@ class VirtualDeviceRegistrar(
             buildCapturePresetAttributes(value)
         } ?: return null
 
-        val ruleClass = Class.forName("android.media.audiopolicy.AudioMixingRule")
         val builderClass = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
         val builder = builderClass.getDeclaredConstructor().newInstance()
         builderClass.getDeclaredMethod(
@@ -251,7 +250,10 @@ class VirtualDeviceRegistrar(
             AudioAttributes::class.java,
             Int::class.javaPrimitiveType
         ).invoke(builder, attributes, matchTarget)
-        ruleClass.getDeclaredMethod("build").invoke(builder)
+        // build() 在 Builder 上，AudioMixingRule 这个类本身没有 build() 方法。
+        // （之前错调 ruleClass.getDeclaredMethod("build")，ART 会报
+        //  "NoSuchMethodError: android.media.audiopolicy.AudioMixingRule.build []"）
+        builderClass.getDeclaredMethod("build").invoke(builder)
     }.onFailure { log("mixing rule failure: ${describe(it)}") }.getOrNull()
 
     /** `AudioAttributes.Builder.setCapturePreset` is a hidden API. */
@@ -275,7 +277,6 @@ class VirtualDeviceRegistrar(
      *   for MODIFY_AUDIO_ROUTING and rejects a normal install.
      */
     private fun buildMix(rule: Any, sampleRate: Int): Any? = runCatching {
-        val mixClass = Class.forName("android.media.audiopolicy.AudioMix")
         val builderClass = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
         val builder = builderClass.getDeclaredConstructor(rule.javaClass).newInstance(rule)
 
@@ -289,12 +290,12 @@ class VirtualDeviceRegistrar(
 
         builderClass.getDeclaredMethod("setRouteFlags", Int::class.javaPrimitiveType)
             .invoke(builder, ROUTE_FLAG_LOOP_BACK_RENDER)
-        mixClass.getDeclaredMethod("build").invoke(builder)
+        // build() 同样在 Builder 上，AudioMix 本身没有 build()。
+        builderClass.getDeclaredMethod("build").invoke(builder)
     }.onFailure { log("mix failure: ${describe(it)}") }.getOrNull()
 
     /** AOSP: `AudioPolicy.Builder(Context)` + `addMix(AudioMix)` + `setMediaProjection(...)`. */
     private fun buildPolicy(mixObj: Any, projection: MediaProjection): Any? = runCatching {
-        val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
         val builderClass = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
 
         val builder = try {
@@ -332,7 +333,8 @@ class VirtualDeviceRegistrar(
         }
         log(if (projectionAttached) "policy carries the projection token" else "policy has no projection token")
 
-        policyClass.getDeclaredMethod("build").invoke(builder)
+        // build() 同样在 Builder 上，AudioPolicy 本身没有 build()。
+        builderClass.getDeclaredMethod("build").invoke(builder)
     }.onFailure { log("policy failure: ${describe(it)}") }.getOrNull()
 
     /**
