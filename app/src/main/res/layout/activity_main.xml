@@ -51,6 +51,14 @@
             android:textSize="12sp" />
 
         <TextView
+            android:id="@+id/tvTakeup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:text="@string/takeup_hint"
+            android:textSize="12sp" />
+
+        <TextView
             style="@style/SectionTitle"
             android:text="@string/section_routing" />
 
@@ -334,6 +342,37 @@
             android:layout_height="wrap_content"
             android:text="@string/action_request_shizuku"
             android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnShizukuInstall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_install_shizuku" />
+
+        <Button
+            android:id="@+id/btnShizukuDownload"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_download_shizuku" />
+
+        <Button
+            android:id="@+id/btnShizukuOpen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_open_shizuku"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnShizukuCommand"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_shizuku_command" />
+
+        <Button
+            android:id="@+id/btnDevices"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_list_devices" />
 
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/swShellCapture"
