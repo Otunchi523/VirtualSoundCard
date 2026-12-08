@@ -37,6 +37,8 @@ object Bridge {
     private const val EXTRA_BUS_AS_COMM_DEVICE = "cfg_bus_as_comm_device"
     private const val EXTRA_SPEAKER_OUTPUT = "cfg_speaker_output"
     private const val EXTRA_MIC_PRE_GAIN = "cfg_mic_pre_gain"
+    private const val EXTRA_PUBLISH_MEDIA = "cfg_publish_media"
+    private const val EXTRA_GLOBAL_MIC_MUTE = "cfg_global_mic_mute"
 
     private const val ST_RUNNING = "st_running"
     private const val ST_BUS_AVAILABLE = "st_bus_available"
@@ -77,6 +79,8 @@ object Bridge {
         putExtra(EXTRA_BUS_AS_COMM_DEVICE, config.useBusAsCommunicationDevice)
         putExtra(EXTRA_SPEAKER_OUTPUT, config.speakerOutput)
         putExtra(EXTRA_MIC_PRE_GAIN, config.micPreGainDb)
+        putExtra(EXTRA_PUBLISH_MEDIA, config.publishAsMediaUsage)
+        putExtra(EXTRA_GLOBAL_MIC_MUTE, config.globalMicMute)
     }
 
     fun readConfig(intent: Intent): EngineConfig = EngineConfig(
@@ -98,6 +102,8 @@ object Bridge {
         useBusAsCommunicationDevice = intent.getBooleanExtra(EXTRA_BUS_AS_COMM_DEVICE, false),
         speakerOutput = intent.getBooleanExtra(EXTRA_SPEAKER_OUTPUT, false),
         micPreGainDb = intent.getFloatExtra(EXTRA_MIC_PRE_GAIN, 0f),
+        publishAsMediaUsage = intent.getBooleanExtra(EXTRA_PUBLISH_MEDIA, false),
+        globalMicMute = intent.getBooleanExtra(EXTRA_GLOBAL_MIC_MUTE, false),
     )
 
     fun putStatus(intent: Intent, status: EngineStatus): Intent = intent.apply {
