@@ -21,6 +21,7 @@ import com.vsoundcard.app.MainActivity
 import com.vsoundcard.app.Prefs
 import com.vsoundcard.app.R
 import com.vsoundcard.app.audio.AudioEngine
+import com.vsoundcard.app.audio.CarrierProbe
 import com.vsoundcard.app.audio.EngineConfig
 import com.vsoundcard.app.audio.EngineSources
 import com.vsoundcard.app.audio.EngineStatus
@@ -109,14 +110,20 @@ class CaptureService : Service() {
             Bridge.ACTION_START -> handleStart(intent)
 
             Bridge.ACTION_UPDATE -> {
+                val previous = config
                 config = Bridge.readConfig(intent)
                 engine.updateConfig(config)
                 engine.updateV2Params(Prefs.readV2(this))
+                if (previous.globalMicMute != config.globalMicMute) {
+                    router.setGlobalMicMute(config.globalMicMute)
+                }
                 publishStatus()
             }
 
             Bridge.ACTION_TEST_TONE -> {
-                engine.startTestTone(intent.getIntExtra(EXTRA_TEST_SECONDS, 5))
+                val seconds = intent.getIntExtra(EXTRA_TEST_SECONDS, 5)
+                engine.startTestTone(seconds)
+                runCarrierProbe(seconds)
             }
 
             Bridge.ACTION_STOP -> stopEverything()
@@ -154,19 +161,19 @@ class CaptureService : Service() {
     }
 
     /**
-     * 向系统注册一块真正的虚拟声卡（IN_REMOTE_SUBMIX 输入设备）。
+     * 向系统注册一块真正的虚拟声卡（REMOTE_SUBMIX）。
      *
      * 靠录屏授权的投影令牌就能免掉 MODIFY_AUDIO_ROUTING 这个签名级权限，
-     * 普通安装即可。注册成功后，直播伴侣在麦克风列表里就能看到
-     * 「Remote Submix」，把它选上就能采到我们处理后的音频。
+     * 普通安装即可。注册成功后：
+     * - 我们处理后的声音会进入系统 submix（输入型 REMOTE_SUBMIX 里就有它）；
+     * - 系统里多出一块输入型 REMOTE_SUBMIX，直播伴侣的麦克风列表里可能会出现它。
+     *
+     * 至于「让直播伴侣改从虚拟声卡取音」，这一步需要系统把别的 App 的采集设备
+     * 换掉 —— 原生 Android 12 上必须要有 MODIFY_AUDIO_ROUTING（平台签名/root），
+     * 普通安装做不到。所以这里三条路都试一遍，并把每条的真实结果写进日志。
      */
     private fun registerVirtualDevice(projection: MediaProjection) {
-        val speaker = runCatching {
-            getSystemService(AudioManager::class.java)
-                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-        }.getOrNull()
-        val result = registrar.register(projection, engine.activeSampleRate, speaker)
+        val result = registrar.register(projection, engine.activeSampleRate)
         engine.setSubmixSink(if (result.registered) registrar.submixTrack else null)
         engine.setVirtualDevice(result.registered, result.deviceId, result.deviceAddress)
         appendLog(
@@ -176,18 +183,38 @@ class CaptureService : Service() {
                 "虚拟声卡注册失败：${result.detail}（可退回扬声器外放 / USB 声卡内放）"
             }
         )
-        // 注册成功后，把系统的采集重定向到虚拟声卡 ——
-        // 直播伴侣的语音通道就会改从我们这里取音频，不再采房间原声。
+
+        // 尝试把直播伴侣的采集指向虚拟声卡
         val submix = router.findSubmix()
-        if (result.registered && submix != null) {
+        if (submix != null) {
             val redirect = router.redirectTo(submix)
             appendLog("采集重定向结果：${redirect.detail}")
-            appendLog(
-                "请确认：${router.report(result.deviceId).lines().take(6).joinToString(" | ")}"
-            )
         } else {
-            appendLog("没有可用的虚拟声卡设备，暂时无法把直播伴侣的采集重定向过来")
+            appendLog("没有可用的输入型 REMOTE_SUBMIX，暂时无法把直播伴侣的采集重定向过来")
         }
+        appendLog(router.report(result.deviceId))
+    }
+
+    /**
+     * 载波自检：一边放 1 kHz 测试音，一边录下系统 submix 里正在流过的声音，
+     * 看那里面到底有没有 1 kHz 分量 —— 客观回答「我们的发布到底生效没有」。
+     */
+    private fun runCarrierProbe(seconds: Int) {
+        val sink = registrar.captureSink ?: run {
+            appendLog("载波自检不可用：没有拿到 submix 监听轨（虚拟声卡没注册成功？）")
+            return
+        }
+        Thread({
+            val probe = CarrierProbe(sink, ::appendLog)
+            val result = probe.run(seconds)
+            if (result != null) {
+                appendLog(
+                    "载波结论：1kHz=${"%.1f".format(result.toneDb)} dBFS，" +
+                        if (result.detected) "系统 submix 里有我们的声音 ✅" else "submix 里没有我们的声音 ❌"
+                )
+                appendLog("想确认直播伴侣有没有改从虚拟声卡取音，点「链路体检」看「正在录音的来源」")
+            }
+        }, "vsc-carrier-probe").start()
     }
 
     /**
@@ -230,7 +257,11 @@ class CaptureService : Service() {
         engine.stop()
         engine.setSubmixSink(null)
         if (::registrar.isInitialized) registrar.release()
-        if (::router.isInitialized) router.reset()
+        if (::router.isInitialized) {
+            router.reset()
+            // 别把用户的麦克风留在静音状态
+            if (config.globalMicMute) router.setGlobalMicMute(false)
+        }
         runCatching { shellCapture?.destroy() }
         shellCapture = null
         runCatching { shellInjection?.destroy() }
