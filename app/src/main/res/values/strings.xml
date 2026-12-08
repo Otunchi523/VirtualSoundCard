@@ -64,6 +64,8 @@
     <string name="section_selfcheck">链路自检</string>
     <string name="action_test_tone">播 5 秒测试音（1 kHz）</string>
     <string name="action_self_check">直播链路自检</string>
+    <string name="action_compliant_preset">套用「平台合规档」（关背景音 + 降限幅）</string>
+    <string name="action_zero_activity_preset">套用「零语音活动档」（平台那一路静音）</string>
     <string name="label_system_gain">系统声音增益 %1$d%%</string>
     <string name="label_mic_gain">麦克风增益 %1$d%%</string>
     <string name="label_pitch">变调 %1$.1f 个半音</string>
