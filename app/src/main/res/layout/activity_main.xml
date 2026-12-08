@@ -361,6 +361,18 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
+        <TextView
+            android:id="@+id/tvP14"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbP14"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
         <Button
             android:id="@+id/btnV2Reset"
             android:layout_width="match_parent"
