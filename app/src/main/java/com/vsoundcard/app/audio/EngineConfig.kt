@@ -33,6 +33,13 @@ data class EngineConfig(
      * 是否可用取决于 ROM（AudioManager 会拒绝非法设备类型）。
      */
     val useBusAsCommunicationDevice: Boolean = false,
+    /**
+     * 同时外放到手机内置扬声器。直播伴侣手机版只认真实麦克风设备，
+     * 当它用内置麦采集时，内置扬声器是唯一能让声音进直播的路。
+     */
+    val speakerOutput: Boolean = false,
+    /** 麦克风前置增益（dB），作用在 V2 噪声门之前，避免低电平被人声当噪声压掉。 */
+    val micPreGainDb: Float = 0f,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
@@ -64,6 +71,8 @@ data class EngineStatus(
     val micActive: Boolean = false,
     val systemActive: Boolean = false,
     val monitorActive: Boolean = false,
+    /** 内置扬声器外放是否开启。 */
+    val speakerActive: Boolean = false,
     val publishing: Boolean = false,
     val recording: Boolean = false,
     val recordedSeconds: Int = 0,
