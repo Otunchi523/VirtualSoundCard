@@ -34,6 +34,7 @@ object Bridge {
     private const val EXTRA_SCENARIO = "cfg_scenario"
     private const val EXTRA_MIC_DEVICE = "cfg_mic_device"
     private const val EXTRA_MONITOR_VOLUME = "cfg_monitor_volume"
+    private const val EXTRA_BUS_AS_COMM_DEVICE = "cfg_bus_as_comm_device"
 
     private const val ST_RUNNING = "st_running"
     private const val ST_BUS_AVAILABLE = "st_bus_available"
@@ -66,6 +67,7 @@ object Bridge {
         putExtra(EXTRA_SCENARIO, config.scenario)
         putExtra(EXTRA_MIC_DEVICE, config.micDeviceId)
         putExtra(EXTRA_MONITOR_VOLUME, config.monitorVolume)
+        putExtra(EXTRA_BUS_AS_COMM_DEVICE, config.useBusAsCommunicationDevice)
     }
 
     fun readConfig(intent: Intent): EngineConfig = EngineConfig(
@@ -84,6 +86,7 @@ object Bridge {
         scenario = intent.getStringExtra(EXTRA_SCENARIO) ?: EngineConfig.SCENARIO_GENERIC,
         micDeviceId = intent.getIntExtra(EXTRA_MIC_DEVICE, EngineConfig.DEVICE_AUTO),
         monitorVolume = intent.getFloatExtra(EXTRA_MONITOR_VOLUME, 1f),
+        useBusAsCommunicationDevice = intent.getBooleanExtra(EXTRA_BUS_AS_COMM_DEVICE, false),
     )
 
     fun putStatus(intent: Intent, status: EngineStatus): Intent = intent.apply {
