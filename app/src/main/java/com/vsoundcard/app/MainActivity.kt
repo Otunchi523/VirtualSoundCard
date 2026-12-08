@@ -201,6 +201,19 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+        binding.swSpeakerOutput.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            config = config.copy(speakerOutput = checked)
+            pushConfig()
+        }
+        binding.sbMicPreGain.setOnSeekBarChangeListener(object : SimpleSeekBarListener() {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                config = config.copy(micPreGainDb = progress.toFloat())
+                binding.tvMicPreGain.text = getString(R.string.label_mic_pre_gain, progress.toFloat())
+                pushConfig()
+            }
+        })
         binding.swInjectCall.setOnCheckedChangeListener { _, checked ->
             if (updatingUi) return@setOnCheckedChangeListener
             config = config.copy(injectToCall = checked)
@@ -394,6 +407,9 @@ class MainActivity : AppCompatActivity() {
         binding.sbMicGain.progress = (config.micGain * 100).toInt()
         binding.sbPitch.progress = (config.pitchSemitones * 10).toInt()
         binding.sbMonitorVolume.progress = (config.monitorVolume * 100).toInt()
+        binding.sbMicPreGain.progress = config.micPreGainDb.toInt()
+        binding.swSpeakerOutput.isChecked = config.speakerOutput
+        binding.tvMicPreGain.text = getString(R.string.label_mic_pre_gain, config.micPreGainDb)
         binding.tvSystemGain.text = getString(R.string.label_system_gain, (config.systemGain * 100).toInt())
         binding.tvMicGain.text = getString(R.string.label_mic_gain, (config.micGain * 100).toInt())
         binding.tvPitch.text = getString(R.string.label_pitch, config.pitchSemitones)
@@ -415,6 +431,8 @@ class MainActivity : AppCompatActivity() {
                 captureSystem = false,
                 // 保持监听打开，方便确认声音已经出来（外接麦克风不会回授到扬声器）
                 monitorEnabled = true,
+                // 同时外放到内置扬声器：直播伴侣若采内置麦，这是唯一进直播的路
+                speakerOutput = true,
                 // 必须发布到虚拟总线，直播伴侣（或其系统音频采集）才能取到
                 publishToBus = true,
                 captureMic = true,
@@ -473,6 +491,7 @@ class MainActivity : AppCompatActivity() {
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swBusAsCommDevice.isChecked = config.useBusAsCommunicationDevice
+        binding.swSpeakerOutput.isChecked = config.speakerOutput
         updatingUi = false
     }
 
@@ -492,6 +511,7 @@ class MainActivity : AppCompatActivity() {
             add(getString(R.string.detail_bus, if (status.busAvailable) "可用" else "不可用"))
             add(getString(R.string.detail_publish, if (status.publishing) "开" else "关"))
             add(getString(R.string.detail_monitor, if (status.monitorActive) "开" else "关"))
+            add(getString(R.string.detail_speaker, if (status.speakerActive) "开" else "关"))
             if (EngineConfig.isLiveScenario(config.scenario)) {
                 add(getString(R.string.detail_v2, status.v2Gain, status.v2Duck))
             }
@@ -519,9 +539,11 @@ class MainActivity : AppCompatActivity() {
     private fun renderShizuku() {
         val ready = shizuku.isReady
         val installed = ShizukuInstaller.isInstalled(this)
+        val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         binding.tvShizuku.text = shizuku.stateLabel()
+        // 只有「服务在跑但还没授权」时才需要点授权；服务没起要先用无线调试启动它。
         binding.btnShizukuPermission.visibility =
-            if (installed && !ready) android.view.View.VISIBLE else android.view.View.GONE
+            if (installed && binderAlive && !ready) android.view.View.VISIBLE else android.view.View.GONE
         binding.btnShizukuInstall.visibility =
             if (installed) android.view.View.GONE else android.view.View.VISIBLE
         binding.btnShizukuOpen.visibility =
