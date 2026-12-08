@@ -72,6 +72,8 @@ data class EngineStatus(
     val lastError: String = "",
     /** V2 链路当前的人声增益。 */
     val v2Gain: Float = 0f,
+    /** 麦克风输入的 RMS（0..1），用于判断电平是否够高。 */
+    val micRms: Float = 0f,
     /** V2 链路当前的背景音 duck 系数。 */
     val v2Duck: Float = 1f,
 )
