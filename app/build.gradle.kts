@@ -15,8 +15,8 @@ android {
         // 非 SDK 接口，在 targetSdk 34+ 会被列入禁止反射名单（lint: BlockedPrivateApi）。
         // 参考实现（VirtualSoundCard-1.1.27-mate50）同样是 targetSdk 33。
         targetSdk = 33
-        versionCode = 22
-        versionName = "2.2.0"
+        versionCode = 23
+        versionName = "2.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
