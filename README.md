@@ -138,6 +138,20 @@ CI 配置见 `ci/build-apk.yml`（复制到 `.github/workflows/build-apk.yml` �
 > apk_path=$(pm path moe.shizuku.privileged.api) && apk_path=${apk_path#package:} && $(dirname $apk_path)/lib/*/libshizuku.so
 > ```
 
+## 把虚拟总线设为系统通信设备
+
+Android 12+ 有 `AudioManager.setCommunicationDevice()`：把 `TYPE_REMOTE_SUBMIX` 设成**通信设备**后，凡是使用 `USAGE_VOICE_COMMUNICATION` 采集的应用（包括不少直播伴侣的语音通道）就会把总线当成麦克风 —— 处理后的声音直接进直播。
+
+App 里对应「把虚拟总线设为通信设备（直播伴侣当麦克风用）」开关。能不能设成**取决于 ROM**，`AudioManager` 会拒绝它不认识的设备类型，日志里会明确写「系统拒绝了通信设备设置」还是「通信设备已设为 …」。
+
+注意：抢占通信设备后，本 App 自己的采集也会被路由到总线，所以开启时采集源会自动从 `VOICE_COMMUNICATION` 换成 `MIC`（否则外接麦就采不到了）。
+
+## 内录失败时的自动兜底
+
+如果 `MediaProjection` 内录起不来（授权没给音频、ROM 不支持等），而 Shizuku 已就绪，App 会**自动改用 shell 特权内录**（`CAPTURE_AUDIO_OUTPUT`），日志里会写「授权内录不可用，已自动改用 Shizuku shell 内录」。
+
+> Android 11+ 有包可见性限制：不在 manifest 里声明 `<queries>` 的话 `getPackageInfo()` 查不到 Shizuku，会误判成「未安装」。本项目已声明。
+
 ## 直播伴侣怎么取到声音
 
 **抖音直播伴侣手机版（`com.ss.android.ugc.livepro`）的音频设置里只能选真实麦克风/声卡**（"系统音频"通道是 PC 版才有），而 Android 的 `TYPE_REMOTE_SUBMIX` 又是**输出**设备、不会出现在别的 App 的麦克风列表里。
