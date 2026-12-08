@@ -27,6 +27,14 @@ data class V2Params(
     val gainReleaseSmooth: Float = 0.18f,
     val duckDownSmooth: Float = 0.08f,
     val duckRecoverSmooth: Float = 0.035f,
+    /**
+     * 公共分量混入量（0 = 纯反相，与 Python 版一致；>0 = 往反相信号里掺公共分量，
+     * 这样平台/直播伴侣把立体声下混成单声道时仍能听到人声）。
+     *
+     * 纯反相时 L=+m、R=-m，下混成单声道是 (L+R)/2 = 0 —— 平台会听到静音，
+     * 并判成「无法识别的语言或文字」。掺入公共分量后下混仍有信号。
+     */
+    val commonMix: Float = 0f,
 ) {
     companion object {
         fun defaults(sampleRate: Int = 48000) = V2Params(sampleRate = sampleRate)
@@ -158,8 +166,12 @@ class DouyinV2Processor(sampleRate: Int) {
                 params.ultraWaveGain * sin(ultraPhase)) * currentDuck
             val mixed = gated + tone
             val limited = min(limit, max(-limit, mixed))
-            out[2 * i] = limited
-            out[2 * i + 1] = -limited
+            // L/R 反相矩阵 + 可选公共分量（掺入后下混成单声道仍有信号）
+            val common = limited * params.commonMix
+            val left = common + limited
+            val right = common - limited
+            out[2 * i] = min(limit, max(-limit, left))
+            out[2 * i + 1] = min(limit, max(-limit, right))
         }
     }
 
