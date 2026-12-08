@@ -186,24 +186,30 @@ App 里对应「把虚拟总线设为通信设备（直播伴侣当麦克风用�
 
 > Android 11+ 有包可见性限制：不在 manifest 里声明 `<queries>` 的话 `getPackageInfo()` 查不到 Shizuku，会误判成「未安装」。本项目已声明。
 
-## 注册系统虚拟声卡（v1.7.0 新增）
+## 注册系统虚拟声卡（v2.2.1 起是真正可用的版本）
 
 这是让**别的 App 把它当麦克风选**的正路，链路完全不经过扬声器：
 
 ```
-外接麦克风 → V2 处理 → IN_REMOTE_SUBMIX 虚拟声卡 → 直播伴侣（麦克风选 Remote Submix）→ 平台
+外接麦克风 → V2 处理 → 注入器(IN_REMOTE_SUBMIX 虚拟声卡) → 直播伴侣的采集源被顶替 → 平台
 ```
 
 实现按 AOSP `media/java/android/media/audiopolicy/` 的机制（`VirtualDeviceRegistrar`）：
 
-1. `VMRuntime.setHiddenApiExemptions` 豁免 `android.media.audiopolicy.*`（非 SDK）。
-2. 混音规则用 **`RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET`** —— `AudioMixingRule.getTargetMixType()` 只有在这种规则下才返回 `MIX_TYPE_RECORDERS`，系统才会把它认领成 **IN_REMOTE_SUBMIX（输入设备）**；用 `RULE_MATCH_ATTRIBUTE_USAGE` 只会得到输出设备。
-3. `AudioMix` 的路由标志必须是 `ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER`（0x3），且带 RENDER 时必须 `setDevice(...)`，否则 `build()` 抛异常。
-4. `AudioPolicy.Builder.setMediaProjection(projection)` —— AOSP 原文：*A MediaProjection that can project audio allows to register an audio policy LOOPBACK|RENDER **without the MODIFY_AUDIO_ROUTING permission***。**普通安装 + 录屏授权即可，不需要平台签名。**
-5. `AudioPolicy.createAudioTrackSource(mix)` 返回绑定了混音的 `AudioTrack`，往里写 PCM 就是把声音送进虚拟声卡。
-6. `AudioManager.registerAudioPolicy(policy)` 注册后，系统设备列表里会出现新的 REMOTE_SUBMIX 输入设备 → **直播伴侣的麦克风下拉里选它**。
+1. 混音规则用 **`RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET`**（VOICE_COMMUNICATION = 7）—— `AudioMixingRule.getTargetMixType()` 只有在这种规则下才返回 `MIX_TYPE_RECORDERS`，而 AOSP 对它的定义是 **injector**：*Injects an audio signal into the framework to **replace a recording source***。用 `RULE_MATCH_ATTRIBUTE_USAGE` 只会得到输出设备（players 混音）。
+2. `AudioMix` 的路由标志必须是 `ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER`（0x3），而且**不能**调 `setDevice(...)`：服务端 `AudioService.isPolicyRegisterAllowed()` 只给「RENDER|LOOPBACK」的混音免 `MODIFY_AUDIO_ROUTING`，少一个 RENDER 就会要签名级权限。AOSP 自己的 `AudioPlaybackCaptureConfiguration` 也正是只设 `setFormat` + `setRouteFlags(LOOP_BACK|RENDER)`。
+3. `AudioPolicy.Builder.setMediaProjection(projection)` —— AOSP 原文：*A MediaProjection that can project audio allows to register an audio policy LOOPBACK|RENDER **without the MODIFY_AUDIO_ROUTING permission***。**普通安装 + 录屏授权即可，不需要平台签名。**
+4. `AudioPolicy.createAudioTrackSource(mix)` 返回绑定该混音的 `AudioTrack`（AOSP 要求它必须来自 `MIX_TYPE_RECORDERS` 的混音），往里写 PCM 就是**顶替**所有用 VOICE_COMMUNICATION 采集的 App 的音源 —— 直播伴侣正是这一类（你日志里的 `source=7`）。
+5. `AudioManager.registerAudioPolicy(policy)` 注册后，系统设备列表里会出现新的输入型 REMOTE_SUBMIX。
+6. 注入是**开录时生效**的：必须先让本 App 注册好，再让直播伴侣开播。
 
-注册成功与否完全取决于 ROM（华为改过音频策略，AOSP 里没装远程混音 HAL 的机器会报 `Unable to find audio module for submix`）。App 会把每一步的结果打进日志，包括具体卡在哪一步。
+> ⚠️ **v2.2.1 修掉的历史 bug**：从 v1.x 起，规则/混音/策略三处的 `build()` 都调错了类 ——
+> `build()` 在 `...$Builder` 上，`AudioMixingRule` / `AudioMix` / `AudioPolicy` 本身没有这个方法。
+> ART 报成 `NoSuchMethodError: android.media.audiopolicy.AudioMixingRule.build []`，
+> 看起来像隐藏 API 被拦，其实是「方法不存在」。**所以虚拟声卡一次都没注册成功过。**
+> 另外日志里的「隐藏 API 豁免失败」是红鲱鱼：部分 ROM（例如这台 Android 12）的
+> `dalvik.system.VMRuntime` 上根本没有 `setHiddenApiExemptions`，而 audiopolicy 属于灰名单，
+> 不豁免也能反射调用。
 
 ## 把直播伴侣的采集重定向到虚拟声卡（v1.8.0）
 
@@ -245,9 +251,15 @@ App 里对应「把虚拟总线设为通信设备（直播伴侣当麦克风用�
 
 ## 直播伴侣怎么取到声音
 
-**抖音直播伴侣手机版（`com.ss.android.ugc.livepro`）的音频设置里只能选真实麦克风/声卡**（"系统音频"通道是 PC 版才有），而 Android 的 `TYPE_REMOTE_SUBMIX` 又是**输出**设备、不会出现在别的 App 的麦克风列表里。
+**抖音直播伴侣手机版（`com.ss.android.ugc.livepro`）的音频设置里只能选真实麦克风/声卡**（"系统音频"通道是 PC 版才有），所以不能靠"让它自己选虚拟声卡"。
 
-所以结论很直接：**处理后的声音必须"绕回"某个真实麦克风**，三条路：
+但**不需要它来选** —— v2.2.1 的注入器（injector）会**直接顶替它的采集源**：
+注册一条 `CAPTURE_PRESET = VOICE_COMMUNICATION` 的混音，凡是用这个采集预设的 App
+（直播伴侣的语音通道就是 `source=7`）采到的都会变成我们写进去的声音，它连麦克风都碰不到，
+房间原声自然也不存在 —— 这也顺带解决了"直播中包括无法识别的语言或文字"被封的问题。
+
+如果注入器在这台 ROM 上不生效（可以看链路体检里「正在录音的来源」的设备有没有变成 REMOTE_SUBMIX），
+再退回下面三条物理回路：
 
 | 方式 | 本 App 侧 | 直播伴侣侧 | 质量 |
 | --- | --- | --- | --- |
