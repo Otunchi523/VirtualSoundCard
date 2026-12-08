@@ -80,6 +80,7 @@ class AudioEngine(
     private var busTrack: AudioTrack? = null
     private var monitorTrack: AudioTrack? = null
     private var speakerTrack: AudioTrack? = null
+    private var submixSink: AudioTrack? = null
     private var writer: WavWriter? = null
     private var tempFile: File? = null
     private var projection: MediaProjection? = null
@@ -259,6 +260,25 @@ class AudioEngine(
     fun updateV2Params(params: V2Params) {
         v2Params = params
         v2Processor?.updateParams(params)
+    }
+
+    /** 当前实际使用的采样率（注册虚拟声卡时要用同一个值）。 */
+    val activeSampleRate: Int get() = sampleRate
+
+    /** 设置「往虚拟声卡送音频」的音轨（注册成功后由 VirtualDeviceRegistrar 提供）。 */
+    fun setSubmixSink(track: AudioTrack?) {
+        submixSink = track
+    }
+
+    /** 记录虚拟声卡的注册结果，用于界面提示。 */
+    fun setVirtualDevice(registered: Boolean, deviceId: Int, address: String) {
+        updateStatus(
+            status.copy(
+                virtualDeviceRegistered = registered,
+                virtualDeviceId = deviceId,
+                virtualDeviceAddress = address
+            )
+        )
     }
 
     // ---------------------------------------------------------------- recording
@@ -825,6 +845,8 @@ class AudioEngine(
             busTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             monitorTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             speakerTrack?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
+            // 写进系统虚拟声卡（REMOTE_SUBMIX），直播伴侣把它当麦克风选时就能采到
+            submixSink?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             writer?.let { runCatching { it.write(outShorts, outShorts.size) } }
 
             uplinkSink?.let { sink ->
