@@ -189,6 +189,18 @@ class MainActivity : AppCompatActivity() {
             config = config.copy(useShellCapture = checked)
             pushConfig()
         }
+        binding.swBusAsCommDevice.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            config = config.copy(useBusAsCommunicationDevice = checked)
+            pushConfig()
+            appendLog(
+                if (checked) {
+                    "已请求把虚拟总线设为通信设备，看日志里系统是否接受"
+                } else {
+                    "已恢复系统默认通信设备"
+                }
+            )
+        }
         binding.swInjectCall.setOnCheckedChangeListener { _, checked ->
             if (updatingUi) return@setOnCheckedChangeListener
             config = config.copy(injectToCall = checked)
@@ -377,6 +389,7 @@ class MainActivity : AppCompatActivity() {
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swShellCapture.isChecked = config.useShellCapture
         binding.swInjectCall.isChecked = config.injectToCall
+        binding.swBusAsCommDevice.isChecked = config.useBusAsCommunicationDevice
         binding.sbSystemGain.progress = (config.systemGain * 100).toInt()
         binding.sbMicGain.progress = (config.micGain * 100).toInt()
         binding.sbPitch.progress = (config.pitchSemitones * 10).toInt()
@@ -459,6 +472,7 @@ class MainActivity : AppCompatActivity() {
         binding.swPublishBus.isChecked = config.publishToBus
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
+        binding.swBusAsCommDevice.isChecked = config.useBusAsCommunicationDevice
         updatingUi = false
     }
 
@@ -486,6 +500,8 @@ class MainActivity : AppCompatActivity() {
         }
         binding.tvStatusDetail.text = details.joinToString("\n")
         binding.btnRecord.isEnabled = status.running
+        binding.btnTestTone.isEnabled = status.running
+        binding.swBusAsCommDevice.isEnabled = status.busAvailable
     }
 
     private fun renderShizuku() {
