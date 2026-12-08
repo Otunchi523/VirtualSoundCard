@@ -350,13 +350,24 @@ class VirtualDeviceRegistrar(
             val method = AudioManager::class.java
                 .getDeclaredMethod("registerAudioPolicy", policyObj.javaClass)
             method.isAccessible = true
+            // AudioManager.registerAudioPolicy 返回 int：0 = 成功，-1 = 失败
             (method.invoke(audioManager, policyObj) as? Int) ?: -1
         }
-        viaManager.onSuccess { notes += "AudioManager.registerAudioPolicy=$it" }
-            .onFailure { notes += "AudioManager.registerAudioPolicy failed: ${describe(it)}" }
+        var done = false
+        viaManager.onSuccess { id ->
+            if (id >= 0) {
+                done = true
+                notes += "AudioManager.registerAudioPolicy=$id"
+            } else {
+                notes += "AudioManager.registerAudioPolicy 失败（-1）"
+            }
+        }.onFailure { notes += "AudioManager.registerAudioPolicy 异常：${describe(it)}" }
 
-        val viaService = registerViaAudioService(policyObj, projection)
-        notes += "IAudioService.registerAudioPolicy=$viaService"
+        // 路线 A 失败才走路线 B：同一条策略不能注册两次
+        // （服务端会回 "Cannot re-register policy"）。
+        if (!done) {
+            notes += "IAudioService.registerAudioPolicy=${registerViaAudioService(policyObj, projection)}"
+        }
 
         return notes.joinToString(", ")
     }
