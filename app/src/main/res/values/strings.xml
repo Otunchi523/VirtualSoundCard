@@ -104,8 +104,8 @@
     <string name="label_mic_pre_gain_short">麦克风前置增益（作用在噪声门之前）</string>
     <string name="detail_speaker">内置扬声器外放：%1$s</string>
     <string name="detail_vdev">系统虚拟声卡：%1$s</string>
-    <string name="detail_vdev_ok">已注册（id=%1$d）→ 请到直播伴侣把麦克风选成 Remote Submix</string>
-    <string name="detail_vdev_fail">未注册 → 用「同时外放到内置扬声器」或 USB 声卡内放</string>
+    <string name="detail_vdev_ok">已注册（id=%1$d）→ 注入器已接管 VOICE_COMMUNICATION 采集源（用「链路体检」确认直播伴侣是不是改从它取音）</string>
+    <string name="detail_vdev_fail">未注册 → 看日志里 build() 那一行；先用「同时外放到内置扬声器」或 USB 声卡内放兜底</string>
     <string name="opt_call_injection">把混合音频注入蜂窝通话（Shizuku）</string>
     <string name="action_request_shizuku">请求 Shizuku 授权</string>
     <string name="action_diagnostics">运行音频策略诊断（dumpsys）</string>
@@ -121,7 +121,7 @@
     <string name="action_install_now">安装</string>
     <string name="action_later">以后再说</string>
 
-    <string name="takeup_hint">直播伴侣（手机版）只能选真实麦克风，所以处理后的声音必须「绕回」某个真实麦克风：\n① USB 声卡带内放/MONITOR → 本 App「采集麦克风设备」选该声卡、「监听设备」选该声卡输出，直播伴侣也选该声卡麦克风（最干净）；\n② 声卡没有内放 → 本 App「监听设备」选手机内置扬声器，直播伴侣用手机内置麦克风（会有回声）；\n③ 直播伴侣若支持系统音频采集 → 本 App 打开「发布到虚拟总线」即可。\n先用「播 5 秒测试音」确认直播伴侣那边听得到，再调 V2 参数。</string>
+    <string name="takeup_hint">直播伴侣（手机版）只能选真实麦克风，所以处理后的声音得「绕回」某个真实麦克风：\n① 虚拟声卡注入器（首选）→ 本 App 注册成功后，用 VOICE_COMMUNICATION 采集的 App（比如直播伴侣）采集源会被**顶替**成我们的声音，它根本不碰麦克风，房间原声也进不来。先启动本 App，再开播；用「链路体检」看「正在录音的来源」是不是变成了 Remote Submix。\n② USB 声卡带内放/MONITOR → 本 App「采集麦克风设备」选该声卡、「监听设备」选该声卡输出，直播伴侣也选该声卡麦克风（硬件 loopback，最干净）。\n③ 声卡没有内放 → 本 App「监听设备」选手机内置扬声器，直播伴侣用手机内置麦克风（会有回声）。\n先用「播 5 秒测试音」确认直播伴侣那边听得到，再调 V2 参数。</string>
 
     <string name="about_capability">非 root 下 Android 不允许一个 App 替换另一个 App 的麦克风输入。本 App 提供的是：系统播放声的合法内录、麦克风变声、可被协作 App 消费的系统虚拟总线，以及本地混音录音。要让微信 / Discord 直接把本 App 当麦克风，仍需目标 App 自身支持内录通道。</string>
     <string name="about_shizuku_detected">Shizuku 已就绪：可以启用 shell 内录与通话注入。</string>
