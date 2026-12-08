@@ -68,8 +68,14 @@ class CaptureService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        engine = AudioEngine(this, ::appendLog) { status -> publishStatus(status) }
         shizuku = ShizukuBridge(this, ::appendLog)
+        engine = AudioEngine(this, ::appendLog, { status -> publishStatus(status) }) {
+            // 授权内录失败时的兜底：用 Shizuku 的特权（shell）内录
+            if (!shizuku.isReady) return@AudioEngine null
+            val process = shizuku.startShellCapture() ?: return@AudioEngine null
+            shellCapture = process
+            process.inputStream
+        }
         config = Prefs.read(this)
     }
 
