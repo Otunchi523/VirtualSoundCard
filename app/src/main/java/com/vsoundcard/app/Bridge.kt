@@ -50,6 +50,7 @@ object Bridge {
     private const val ST_ERROR = "st_error"
     private const val ST_V2_GAIN = "st_v2_gain"
     private const val ST_V2_DUCK = "st_v2_duck"
+    private const val ST_MIC_RMS = "st_mic_rms"
 
     fun putConfig(intent: Intent, config: EngineConfig): Intent = intent.apply {
         putExtra(EXTRA_CAPTURE_SYSTEM, config.captureSystem)
@@ -104,6 +105,7 @@ object Bridge {
         putExtra(ST_ERROR, status.lastError)
         putExtra(ST_V2_GAIN, status.v2Gain)
         putExtra(ST_V2_DUCK, status.v2Duck)
+        putExtra(ST_MIC_RMS, status.micRms)
     }
 
     fun readStatus(intent: Intent): EngineStatus = EngineStatus(
@@ -121,5 +123,6 @@ object Bridge {
         lastError = intent.getStringExtra(ST_ERROR).orEmpty(),
         v2Gain = intent.getFloatExtra(ST_V2_GAIN, 0f),
         v2Duck = intent.getFloatExtra(ST_V2_DUCK, 1f),
+        micRms = intent.getFloatExtra(ST_MIC_RMS, 0f),
     )
 }
