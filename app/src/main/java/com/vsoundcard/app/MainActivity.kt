@@ -495,6 +495,11 @@ class MainActivity : AppCompatActivity() {
             if (EngineConfig.isLiveScenario(config.scenario)) {
                 add(getString(R.string.detail_v2, status.v2Gain, status.v2Duck))
             }
+            add(getString(R.string.detail_mic_level, micDb(status.micRms)))
+            val threshold = Prefs.readV2(this@MainActivity).noiseThreshold
+            if (status.running && status.micRms in 0.0001f..threshold) {
+                add(getString(R.string.detail_mic_low, threshold))
+            }
             if (status.lastError.isNotEmpty()) add(getString(R.string.detail_error, status.lastError))
             if (status.recordedPath.isNotEmpty()) add(getString(R.string.detail_record, status.recordedPath))
         }
@@ -502,6 +507,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnRecord.isEnabled = status.running
         binding.btnTestTone.isEnabled = status.running
         binding.swBusAsCommDevice.isEnabled = status.busAvailable
+    }
+
+    /** 把 RMS 换算成 dBFS，低于 -60 dB 显示为下限。 */
+    private fun micDb(rms: Float): Float {
+        if (rms <= 1e-5f) return -60f
+        val db = 20f * kotlin.math.log10(rms)
+        return maxOf(-60f, minOf(0f, db))
     }
 
     private fun renderShizuku() {
