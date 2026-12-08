@@ -90,6 +90,7 @@
     <string name="error_mic_permission">需要麦克风权限才能采集人声</string>
 
     <string name="opt_shell_capture">用 shell 权限内录系统声音（Shizuku）</string>
+    <string name="opt_bus_as_comm_device">把虚拟总线设为通信设备（直播伴侣当麦克风用）</string>
     <string name="opt_call_injection">把混合音频注入蜂窝通话（Shizuku）</string>
     <string name="action_request_shizuku">请求 Shizuku 授权</string>
     <string name="action_diagnostics">运行音频策略诊断（dumpsys）</string>
