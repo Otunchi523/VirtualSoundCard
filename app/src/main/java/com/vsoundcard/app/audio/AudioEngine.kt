@@ -25,6 +25,8 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * The heart of the app: a virtual sound card.
@@ -99,6 +101,8 @@ class AudioEngine(
     private var busDeviceId = NO_DEVICE
     private var monitorDeviceId = NO_DEVICE
     private var sampleRate = RATE
+    private var testToneUntil = 0L
+    private var testPhase = 0.0
 
     private var recordStartedAt = 0L
 
@@ -214,6 +218,12 @@ class AudioEngine(
         }
         if (newConfig.recordEnabled != previous.recordEnabled) {
             if (newConfig.recordEnabled) startRecording() else stopRecording()
+        }
+        if (newConfig.micDeviceId != previous.micDeviceId) {
+            micRecord?.let { applyMicDevice(it) }
+        }
+        if (newConfig.monitorVolume != previous.monitorVolume) {
+            applyMonitorVolume()
         }
         if (!EngineConfig.isLiveScenario(newConfig.scenario)) {
             v2Processor = null
@@ -352,7 +362,10 @@ class AudioEngine(
             updateStatus(status.copy(monitorActive = false))
             return
         }
-        if (monitorTrack != null && monitorDeviceId == config.monitorDeviceId) return
+        if (monitorTrack != null && monitorDeviceId == config.monitorDeviceId) {
+            applyMonitorVolume()
+            return
+        }
         releaseTrack(monitorTrack)
         monitorTrack = null
         monitorDeviceId = NO_DEVICE
@@ -363,6 +376,7 @@ class AudioEngine(
                 audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                     .firstOrNull { it.id == config.monitorDeviceId }
             }.getOrNull()
+            if (device == null) log("找不到监听设备 id=${config.monitorDeviceId}，改用系统默认")
         }
         val track = createTrack(sampleRate, AudioAttributes.USAGE_UNKNOWN, device, AudioAttributes.CONTENT_TYPE_MUSIC)
         if (track == null) {
@@ -373,8 +387,23 @@ class AudioEngine(
         track.play()
         monitorTrack = track
         monitorDeviceId = config.monitorDeviceId
+        applyMonitorVolume()
         updateStatus(status.copy(monitorActive = true))
     }
+
+    private fun applyMonitorVolume() {
+        val volume = config.monitorVolume.coerceIn(0f, 2f)
+        runCatching { monitorTrack?.setVolume(volume) }
+    }
+
+    /** 往监听设备（和虚拟总线）放一段 1 kHz 测试音，用来确认直播伴侣能收到声音。 */
+    fun startTestTone(seconds: Int) {
+        testToneUntil = System.currentTimeMillis() + seconds * 1000L
+        log("开始 ${seconds} 秒 1 kHz 测试音")
+    }
+
+    val testToneActive: Boolean
+        get() = System.currentTimeMillis() < testToneUntil
 
     // ---------------------------------------------------------------- records / tracks
 
@@ -383,7 +412,7 @@ class AudioEngine(
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return null
         return try {
-            AudioRecord.Builder()
+            val record = AudioRecord.Builder()
                 .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
                 .setAudioFormat(
                     AudioFormat.Builder()
@@ -399,10 +428,35 @@ class AudioEngine(
                     log("麦克风初始化失败")
                     null
                 }
+            if (record != null) {
+                applyMicDevice(record)
+            }
+            record
         } catch (e: Exception) {
             log("麦克风打开异常: ${e.message}")
             null
         }
+    }
+
+    /** 把录音绑定到用户指定的麦克风设备（外接 USB 声卡 / 内置麦）。 */
+    private fun applyMicDevice(record: AudioRecord) {
+        if (config.micDeviceId == EngineConfig.DEVICE_AUTO) return
+        val device = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                .firstOrNull { it.id == config.micDeviceId }
+        }.getOrNull()
+        if (device == null) {
+            log("找不到指定的麦克风设备 id=${config.micDeviceId}")
+            return
+        }
+        val ok = runCatching { record.setPreferredDevice(device) }.getOrDefault(false)
+        log(
+            if (ok) {
+                "麦克风已绑定到 ${device.productName} (id=${device.id})"
+            } else {
+                "麦克风绑定 ${device.productName} 失败，设备可能不支持被抢占"
+            }
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -605,10 +659,19 @@ class AudioEngine(
 
             val sysGain = config.systemGain
             val micGain = config.micGain
+            val toneActive = testToneActive
+            val toneStep = 2.0 * PI * 1000.0 / sampleRate
             for (i in 0 until CHUNK) {
                 val micLeft: Float
                 val micRight: Float
-                if (live) {
+                if (toneActive) {
+                    // 测试音直接输出，不经过 V2 处理，方便判断链路通没通
+                    testPhase += toneStep
+                    if (testPhase > 2.0 * PI) testPhase -= 2.0 * PI
+                    val s = (0.2 * sin(testPhase)).toFloat()
+                    micLeft = s
+                    micRight = s
+                } else if (live) {
                     // V2 链路的左右声道互为反相，必须按声道叠加，不能混成单声道。
                     micLeft = v2Out[2 * i] * micGain
                     micRight = v2Out[2 * i + 1] * micGain
