@@ -83,6 +83,18 @@
             android:text="@string/opt_publish_bus" />
 
         <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swPublishMedia"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/opt_publish_media" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swGlobalMicMute"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/opt_global_mic_mute" />
+
+        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/swBusAsCommDevice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
