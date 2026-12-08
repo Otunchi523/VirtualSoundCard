@@ -54,6 +54,9 @@ object Bridge {
     private const val ST_V2_DUCK = "st_v2_duck"
     private const val ST_MIC_RMS = "st_mic_rms"
     private const val ST_SPEAKER = "st_speaker"
+    private const val ST_VDEV_OK = "st_vdev_ok"
+    private const val ST_VDEV_ID = "st_vdev_id"
+    private const val ST_VDEV_ADDR = "st_vdev_addr"
 
     fun putConfig(intent: Intent, config: EngineConfig): Intent = intent.apply {
         putExtra(EXTRA_CAPTURE_SYSTEM, config.captureSystem)
@@ -114,6 +117,9 @@ object Bridge {
         putExtra(ST_V2_DUCK, status.v2Duck)
         putExtra(ST_MIC_RMS, status.micRms)
         putExtra(ST_SPEAKER, status.speakerActive)
+        putExtra(ST_VDEV_OK, status.virtualDeviceRegistered)
+        putExtra(ST_VDEV_ID, status.virtualDeviceId)
+        putExtra(ST_VDEV_ADDR, status.virtualDeviceAddress)
     }
 
     fun readStatus(intent: Intent): EngineStatus = EngineStatus(
@@ -133,5 +139,8 @@ object Bridge {
         v2Duck = intent.getFloatExtra(ST_V2_DUCK, 1f),
         micRms = intent.getFloatExtra(ST_MIC_RMS, 0f),
         speakerActive = intent.getBooleanExtra(ST_SPEAKER, false),
+        virtualDeviceRegistered = intent.getBooleanExtra(ST_VDEV_OK, false),
+        virtualDeviceId = intent.getIntExtra(ST_VDEV_ID, 0),
+        virtualDeviceAddress = intent.getStringExtra(ST_VDEV_ADDR).orEmpty(),
     )
 }
