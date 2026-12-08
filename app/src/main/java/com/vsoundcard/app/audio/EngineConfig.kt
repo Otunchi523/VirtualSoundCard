@@ -83,6 +83,12 @@ data class EngineStatus(
     val v2Gain: Float = 0f,
     /** 麦克风输入的 RMS（0..1），用于判断电平是否够高。 */
     val micRms: Float = 0f,
+    /** 系统虚拟声卡（IN_REMOTE_SUBMIX）是否注册成功。 */
+    val virtualDeviceRegistered: Boolean = false,
+    /** 虚拟声卡设备 id（注册成功后可在直播伴侣里选它）。 */
+    val virtualDeviceId: Int = 0,
+    /** 虚拟声卡设备地址。 */
+    val virtualDeviceAddress: String = "",
     /** V2 链路当前的背景音 duck 系数。 */
     val v2Duck: Float = 1f,
 )
