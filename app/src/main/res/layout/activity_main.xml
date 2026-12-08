@@ -95,6 +95,12 @@
             android:checked="true"
             android:text="@string/opt_monitor" />
 
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swSpeakerOutput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/opt_speaker_output" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -133,6 +139,19 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:max="200" />
+
+        <TextView
+            android:id="@+id/tvMicPreGain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_mic_pre_gain_short"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbMicPreGain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="40" />
 
         <TextView
             style="@style/SectionTitle"
