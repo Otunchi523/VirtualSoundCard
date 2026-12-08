@@ -35,6 +35,8 @@ object Bridge {
     private const val EXTRA_MIC_DEVICE = "cfg_mic_device"
     private const val EXTRA_MONITOR_VOLUME = "cfg_monitor_volume"
     private const val EXTRA_BUS_AS_COMM_DEVICE = "cfg_bus_as_comm_device"
+    private const val EXTRA_SPEAKER_OUTPUT = "cfg_speaker_output"
+    private const val EXTRA_MIC_PRE_GAIN = "cfg_mic_pre_gain"
 
     private const val ST_RUNNING = "st_running"
     private const val ST_BUS_AVAILABLE = "st_bus_available"
@@ -51,6 +53,7 @@ object Bridge {
     private const val ST_V2_GAIN = "st_v2_gain"
     private const val ST_V2_DUCK = "st_v2_duck"
     private const val ST_MIC_RMS = "st_mic_rms"
+    private const val ST_SPEAKER = "st_speaker"
 
     fun putConfig(intent: Intent, config: EngineConfig): Intent = intent.apply {
         putExtra(EXTRA_CAPTURE_SYSTEM, config.captureSystem)
@@ -69,6 +72,8 @@ object Bridge {
         putExtra(EXTRA_MIC_DEVICE, config.micDeviceId)
         putExtra(EXTRA_MONITOR_VOLUME, config.monitorVolume)
         putExtra(EXTRA_BUS_AS_COMM_DEVICE, config.useBusAsCommunicationDevice)
+        putExtra(EXTRA_SPEAKER_OUTPUT, config.speakerOutput)
+        putExtra(EXTRA_MIC_PRE_GAIN, config.micPreGainDb)
     }
 
     fun readConfig(intent: Intent): EngineConfig = EngineConfig(
@@ -88,6 +93,8 @@ object Bridge {
         micDeviceId = intent.getIntExtra(EXTRA_MIC_DEVICE, EngineConfig.DEVICE_AUTO),
         monitorVolume = intent.getFloatExtra(EXTRA_MONITOR_VOLUME, 1f),
         useBusAsCommunicationDevice = intent.getBooleanExtra(EXTRA_BUS_AS_COMM_DEVICE, false),
+        speakerOutput = intent.getBooleanExtra(EXTRA_SPEAKER_OUTPUT, false),
+        micPreGainDb = intent.getFloatExtra(EXTRA_MIC_PRE_GAIN, 0f),
     )
 
     fun putStatus(intent: Intent, status: EngineStatus): Intent = intent.apply {
@@ -106,6 +113,7 @@ object Bridge {
         putExtra(ST_V2_GAIN, status.v2Gain)
         putExtra(ST_V2_DUCK, status.v2Duck)
         putExtra(ST_MIC_RMS, status.micRms)
+        putExtra(ST_SPEAKER, status.speakerActive)
     }
 
     fun readStatus(intent: Intent): EngineStatus = EngineStatus(
@@ -124,5 +132,6 @@ object Bridge {
         v2Gain = intent.getFloatExtra(ST_V2_GAIN, 0f),
         v2Duck = intent.getFloatExtra(ST_V2_DUCK, 1f),
         micRms = intent.getFloatExtra(ST_MIC_RMS, 0f),
+        speakerActive = intent.getBooleanExtra(ST_SPEAKER, false),
     )
 }
