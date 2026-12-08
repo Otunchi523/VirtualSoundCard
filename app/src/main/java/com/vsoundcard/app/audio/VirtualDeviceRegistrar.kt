@@ -1,4 +1,4 @@
-package com.vsoundcard.app.audio
+﻿package com.vsoundcard.app.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -6,32 +6,45 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.projection.MediaProjection
 import android.os.IBinder
 import android.util.Log
 
 /**
- * 向系统注册一块**真正的虚拟声卡**（REMOTE_SUBMIX），让别的 App 能把它当麦克风选。
+ * Registers a real virtual sound card (REMOTE_SUBMIX) with the system, so other apps
+ * can pick it as their microphone.
  *
- * 机制（AOSP `media/java/android/media/audiopolicy/`）：
+ * How it works (AOSP `media/java/android/media/audiopolicy/` + `services/audioflinger`):
  *
- * 1. `AudioMixingRule` 用 `RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET` 规则时，
- *    `AudioMixingRule.getTargetMixType()` 返回 `MIX_TYPE_RECORDERS`，
- *    系统把这条混音认领成 **IN_REMOTE_SUBMIX**（输入设备）。
- *    用 `RULE_MATCH_ATTRIBUTE_USAGE` 只会得到输出设备。
- * 2. `AudioMix` 的路由标志必须是 `ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER`（0x3），
- *    且带 RENDER 时必须 `setDevice(...)`（否则 build() 抛异常）。
+ * 1. When an `AudioMixingRule` uses `RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET`,
+ *    `AudioMixingRule.getTargetMixType()` returns `MIX_TYPE_RECORDERS`, so the system
+ *    claims the mix as an **IN_REMOTE_SUBMIX** (an input device).
+ *    `RULE_MATCH_ATTRIBUTE_USAGE` only produces an output device.
+ * 2. `AudioMix.Builder.build()` validation (AOSP 12 `AudioMix.java`):
+ *    - **do not** call `setDevice(...)`: AOSP's own `AudioPlaybackCaptureConfiguration`
+ *      builds its mix with nothing but `setFormat` + `setRouteFlags`, and AOSP then
+ *      derives the device from the rule type (USAGE rule -> OUT_REMOTE_SUBMIX,
+ *      CAPTURE_PRESET rule -> IN_REMOTE_SUBMIX);
+ *    - route flags must be `ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER` (0x3): the
+ *      server only accepts a MediaProjection token for a RENDER|LOOPBACK mix
+ *      (`AudioService.isPolicyRegisterAllowed()`), any other shape asks for
+ *      MODIFY_AUDIO_ROUTING and a normal install is rejected.
  * 3. `AudioPolicy.Builder(Context).addMix(mix).setMediaProjection(projection).build()`
- *    —— AOSP 原文：*A MediaProjection that can project audio allows to register an
- *    audio policy LOOPBACK|RENDER without the MODIFY_AUDIO_ROUTING permission*。
- *    也就是说**普通安装 + 录屏授权**就能注册，不需要平台签名。
- * 4. `AudioPolicy.createAudioTrackSource(mix)` 返回绑定该混音的 AudioTrack，
- *    往里写 PCM，音频就进入虚拟声卡；别的 App 打开这个 IN_REMOTE_SUBMIX 输入设备
- *    采到的就是我们的音频。
+ *    -- AOSP: *A MediaProjection that can project audio allows to register an
+ *    audio policy LOOPBACK|RENDER without the MODIFY_AUDIO_ROUTING permission*.
+ *    So a plain install + screen-capture consent is enough, no platform signing.
+ * 4. After registration:
+ *    - the players mix (USAGE rule) is where we inject our processed audio via
+ *      `createAudioTrackSource`; it ends up in the system submix, i.e. in the
+ *      input-type REMOTE_SUBMIX other apps can capture;
+ *    - the recorders mix (CAPTURE_PRESET rule) adds a real **input-type REMOTE_SUBMIX**
+ *      device to the system; `createAudioRecordSink` lets us record what the live
+ *      companion actually captured, for a carrier self-test.
  *
- * 这些类都在 `android.media.audiopolicy`（非 SDK），必须走反射 +
- * `VMRuntime.setHiddenApiExemptions` 豁免。
+ * All of these classes live in `android.media.audiopolicy` (non-SDK), so they need
+ * reflection plus a `VMRuntime.setHiddenApiExemptions` waiver (see [HiddenApiExemption]).
  */
 @SuppressLint("BlockedPrivateApi")
 class VirtualDeviceRegistrar(
@@ -43,19 +56,35 @@ class VirtualDeviceRegistrar(
     companion object {
         private const val TAG = "VirtualDevice"
 
-        /** AudioMixingRule.RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET = 0x1 shl 1 */
-        private const val RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET = 0x2
+        /** AudioMixingRule.RULE_MATCH_ATTRIBUTE_USAGE = 0x1 */
+        private const val RULE_MATCH_ATTRIBUTE_USAGE = 0x1
 
-        /** AudioMix.ROUTE_FLAG_RENDER = 0x1 */
-        private const val ROUTE_FLAG_RENDER = 0x1
+        /** AudioMixingRule.RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET = 0x2 */
+        private const val RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET = 0x2
 
         /** AudioMix.ROUTE_FLAG_LOOP_BACK = 0x1 shl 1 */
         private const val ROUTE_FLAG_LOOP_BACK = 0x2
 
+        /** AudioMix.ROUTE_FLAG_RENDER = 0x1 */
+        private const val ROUTE_FLAG_RENDER = 0x1
+
+        /**
+         * AOSP 自己的 `AudioPlaybackCaptureConfiguration` 用的就是这个组合：
+         * `setRouteFlags(ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER)`。
+         *
+         * 这一步很关键 —— 服务端 `AudioService.isPolicyRegisterAllowed()` 里写的是：
+         * 「If mix is RENDER|LOOPBACK, then an audio MediaProjection is enough;
+         *  otherwise MODIFY_AUDIO_ROUTING permission is required」。
+         * 也就是说**只有 0x3（LOOP_BACK|RENDER）这一种形状能用录屏授权令牌注册**，
+         * 少一个 RENDER 就会退回要签名级权限，普通安装直接被拒。
+         */
         private const val ROUTE_FLAG_LOOP_BACK_RENDER = ROUTE_FLAG_LOOP_BACK or ROUTE_FLAG_RENDER
 
-        /** AudioAttributes.CAPTURE_PRESET_VOICE_COMMUNICATION */
+        /** AudioAttributes.CAPTURE_PRESET_VOICE_COMMUNICATION = 7 */
         private const val CAPTURE_PRESET_VOICE_COMMUNICATION = 7
+
+        /** AudioAttributes.USAGE_MEDIA */
+        private const val USAGE_MEDIA = 2
     }
 
     data class Result(
@@ -65,68 +94,115 @@ class VirtualDeviceRegistrar(
         val detail: String
     )
 
-    private var policy: Any? = null
-    private var mix: Any? = null
+    /** Registered policies (players + recorders), so both can be released. */
+    private val policies = mutableListOf<Any>()
 
-    /** 绑定混音的音频轨，往里写 PCM 就等于把声音送进虚拟声卡。 */
-    var submixTrack: AudioTrack? = null
-        private set
+    private var mix: Any? = null
 
     private var registered = false
     private var deviceId = 0
     private var deviceAddress = ""
 
+    /**
+     * 注入轨：写进去的 PCM 会**顶替**所有用 VOICE_COMMUNICATION 采集的 App 的音源。
+     *
+     * AOSP `AudioPolicy.createAudioTrackSource()` 要求这个 mix 必须是
+     * `MIX_TYPE_RECORDERS`（也就是 CAPTURE_PRESET 规则那条），它就是「虚拟麦克风」：
+     * 直播伴侣用 VOICE_COMMUNICATION 采集时，采到的不是内置麦，而是我们写进去的声音。
+     */
+    var submixTrack: AudioTrack? = null
+        private set
+
+    /** 回放混音的监听轨：录下系统 submix 里正在流过的声音（用来验证发布是否生效）。 */
+    var captureSink: AudioRecord? = null
+        private set
+
     val isRegistered: Boolean get() = registered
 
     /**
-     * 注册虚拟声卡。
+     * Registers the virtual sound card.
      *
-     * @param projection 已经拿到授权的 MediaProjection（用它代替 MODIFY_AUDIO_ROUTING）
-     * @param sampleRate 与引擎一致的采样率
-     * @param renderDevice RENDER 标志要求必须给一个设备，通常用内置扬声器
+     * @param projection an already authorised MediaProjection (it replaces MODIFY_AUDIO_ROUTING)
+     * @param sampleRate must match the engine sample rate
      */
-    fun register(projection: MediaProjection, sampleRate: Int, renderDevice: AudioDeviceInfo?): Result {
-        if (registered) return Result(true, deviceId, deviceAddress, "已注册")
+    fun register(projection: MediaProjection, sampleRate: Int): Result {
+        if (registered) return Result(true, deviceId, deviceAddress, "already registered")
 
-        exemptHiddenApis()
-
-        val rule = buildRule()
-        if (rule == null) return fail("造混音规则失败（隐藏 API 不可用？）")
-
-        val mixObj = buildMix(rule, sampleRate, renderDevice)
-        if (mixObj == null) return fail("造混音失败")
-        mix = mixObj
-
-        val policyObj = buildPolicy(mixObj, projection)
-        if (policyObj == null) return fail("造音频策略失败")
-        policy = policyObj
-
-        // build() 内部可能已经把混音挂进策略；先看设备有没有出现
-        var device = findSubmix()
-        if (device == null) {
-            val regId = registerViaAudioManager(policyObj)
-            log("路线A AudioManager.registerAudioPolicy 返回 $regId")
-            device = findSubmix()
-            if (device == null) {
-                val regId2 = registerViaAudioService(policyObj, projection)
-                log("路线B 直连 IAudioService.registerAudioPolicy 返回 $regId2")
-                device = findSubmix()
-            }
+        val exemption = HiddenApiExemption.ensure(log)
+        if (!exemption.ok) {
+            log("Hidden API waiver failed, the virtual sound card will most likely not register")
         }
 
+        // 1) players mix (USAGE_MEDIA): the entry point for injecting our processed audio.
+        val players = buildRule(RULE_MATCH_ATTRIBUTE_USAGE, USAGE_MEDIA)
+        if (players == null) {
+            return fail("failed to build the USAGE mixing rule")
+        }
+        val playersMix = buildMix(players, sampleRate)
+        if (playersMix == null) {
+            return fail("failed to build the players mix")
+        }
+        val playersPolicy = buildPolicy(playersMix, projection)
+        if (playersPolicy == null) {
+            return fail("failed to build the players audio policy")
+        }
+        policies += playersPolicy
+        log("players mix (USAGE_MEDIA) registration: ${registerPolicy(playersPolicy, projection)}")
+
+        // 2) recorders mix (CAPTURE_PRESET = VOICE_COMMUNICATION): this is the one that
+        //    creates an **input-type** REMOTE_SUBMIX other apps can select.
+        val before = inputSubmixIds()
+        val recorders = buildRule(RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, CAPTURE_PRESET_VOICE_COMMUNICATION)
+        if (recorders == null) {
+            return fail("failed to build the CAPTURE_PRESET mixing rule")
+        }
+        val recordersMix = buildMix(recorders, sampleRate)
+        if (recordersMix == null) {
+            return fail("failed to build the recorders mix")
+        }
+        val recordersPolicy = buildPolicy(recordersMix, projection)
+        if (recordersPolicy == null) {
+            return fail("failed to build the recorders audio policy")
+        }
+        policies += recordersPolicy
+        log(
+            "recorders mix (CAPTURE_PRESET=VOICE_COMMUNICATION) registration: " +
+                registerPolicy(recordersPolicy, projection)
+        )
+
+        // Find the input-type REMOTE_SUBMIX that just appeared.
+        val after = inputSubmixIds()
+        val created = after - before
+        val device = created.firstOrNull()?.let { id ->
+            runCatching {
+                audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id == id }
+            }.getOrNull()
+        } ?: runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
+        }.getOrNull()
+
         if (device == null) {
-            return fail("注册调用没报错，但系统设备列表里没有出现 REMOTE_SUBMIX 输入设备")
+            return fail("registration did not throw, but no input-type REMOTE_SUBMIX showed up in the device list")
         }
 
-        submixTrack = createTrackSource(policyObj, mixObj)
+        // 注入轨来自 recorders 混音（AOSP：AudioTrack 只能注入 MIX_TYPE_RECORDERS 的混音），
+        // 监听轨来自 players 混音（AOSP：AudioRecord 只能读 MIX_TYPE_PLAYERS 的混音）。
+        submixTrack = createTrackSource(recordersPolicy, recordersMix)
+        captureSink = createRecordSink(playersPolicy, playersMix)
+        mix = recordersMix
         registered = true
         deviceId = device.id
         deviceAddress = device.address?.toString().orEmpty()
-        log("虚拟声卡注册成功：id=${device.id} 地址=$deviceAddress 音轨=${if (submixTrack != null) "已绑定" else "未绑定"}")
-        return Result(true, deviceId, deviceAddress, "注册成功")
+        log(
+            "virtual sound card registered: id=${device.id} address=$deviceAddress " +
+                "injectTrack=${if (submixTrack != null) "bound" else "missing"} " +
+                "submixListener=${if (captureSink != null) "bound" else "missing"}"
+        )
+        return Result(true, deviceId, deviceAddress, "registered")
     }
 
-    /** 往虚拟声卡里写 PCM。 */
+    /** Writes PCM into the virtual sound card. */
     fun feed(samples: ShortArray, count: Int) {
         val track = submixTrack ?: return
         runCatching { track.write(samples, 0, count, AudioTrack.WRITE_BLOCKING) }
@@ -136,8 +212,10 @@ class VirtualDeviceRegistrar(
         runCatching { submixTrack?.stop() }
         runCatching { submixTrack?.release() }
         submixTrack = null
-        val policyObj = policy
-        if (policyObj != null) {
+        runCatching { captureSink?.stop() }
+        runCatching { captureSink?.release() }
+        captureSink = null
+        policies.forEach { policyObj ->
             runCatching {
                 val method = AudioManager::class.java
                     .getDeclaredMethod("unregisterAudioPolicy", policyObj.javaClass)
@@ -145,97 +223,26 @@ class VirtualDeviceRegistrar(
                 method.invoke(audioManager, policyObj)
             }
         }
-        policy = null
+        policies.clear()
         mix = null
         registered = false
     }
 
-    // ------------------------------------------------------------------ 反射实现
+    // ------------------------------------------------------------------ reflection
 
-    private fun exemptHiddenApis() {
-        // VMRuntime 的取法在不同 ROM 上不一样：AOSP 里是 getRuntime()，
-        // 有的 ROM 改成了 getInstance()。两条都试。
-        val vmRuntime = Class.forName("dalvik.system.VMRuntime")
-        var instance: Any? = null
-        for (name in arrayOf("getRuntime", "getInstance")) {
-            runCatching {
-                val method = vmRuntime.getDeclaredMethod(name)
-                method.isAccessible = true
-                method.invoke(null)
-            }.onSuccess {
-                instance = it
-                log("VMRuntime 实例获取方式：$name")
-            }.onFailure {
-                log("$name 取 VMRuntime 失败：${it.message}")
-            }
-            if (instance != null) break
-        }
-        if (instance == null) {
-            log("隐藏 API 豁免失败：取不到 VMRuntime 实例")
-            return
-        }
-        // setHiddenApiExemptions 有两个重载：Class... 与 String...。
-        // 不同 ROM 只保留其中一个，而且 Kotlin 里没法写 Array<Class<*>>::class.java，
-        // 所以运行时按参数类型去找重载。
-        val classNames = arrayOf(
-            "android.media.audiopolicy.AudioMix",
-            "android.media.audiopolicy.AudioMixingRule",
-            "android.media.audiopolicy.AudioPolicy",
-            "android.media.audiopolicy.AudioPolicyConfig",
-            "android.media.AudioAttributes\$Builder",
-            "android.media.MediaProjection"
-        )
-        val classes = classNames.mapNotNull { name ->
-            runCatching { Class.forName(name) }.getOrNull()
-        }
+    /**
+     * Builds a mixing rule.
+     *
+     * @param matchTarget RULE_MATCH_ATTRIBUTE_USAGE or RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET
+     * @param value the matching usage or capture preset
+     */
+    private fun buildRule(matchTarget: Int, value: Int): Any? = runCatching {
+        val attributes = if (matchTarget == RULE_MATCH_ATTRIBUTE_USAGE) {
+            AudioAttributes.Builder().setUsage(value).build()
+        } else {
+            buildCapturePresetAttributes(value)
+        } ?: return null
 
-        fun findOverload(component: Class<*>): java.lang.reflect.Method? = vmRuntime.methods.firstOrNull {
-            it.name == "setHiddenApiExemptions" &&
-                it.parameterTypes.size == 1 &&
-                it.parameterTypes[0].isArray &&
-                it.parameterTypes[0].componentType == component
-        }
-
-        val classOverload = findOverload(Class::class.java)
-        if (classOverload != null) {
-            runCatching {
-                val array = java.lang.reflect.Array.newInstance(Class::class.java, classes.size)
-                classes.forEachIndexed { index, item -> java.lang.reflect.Array.set(array, index, item) }
-                classOverload.invoke(instance, array)
-            }.onSuccess {
-                log("隐藏 API 豁免已设置（Class... 重载，${classes.size} 个类）")
-                return
-            }.onFailure {
-                log("Class... 重载的豁免失败：${it.message}")
-            }
-        }
-
-        val stringOverload = findOverload(String::class.java)
-        if (stringOverload != null) {
-            runCatching {
-                val array = java.lang.reflect.Array.newInstance(String::class.java, classNames.size)
-                classNames.forEachIndexed { index, name ->
-                    java.lang.reflect.Array.set(array, index, "L${name.replace('.', '/')};")
-                }
-                stringOverload.invoke(instance, array)
-            }.onSuccess {
-                log("隐藏 API 豁免已设置（String... 重载）")
-                return
-            }.onFailure {
-                log("String... 重载的豁免也失败：${it.message}")
-            }
-        }
-
-        log("隐藏 API 豁免失败：两个重载都不可用")
-    }
-
-    /** 用 CAPTURE_PRESET 规则造混音规则 —— 这是得到输入型 REMOTE_SUBMIX 的关键。 */
-    private fun buildRule(): Any? = runCatching {
-        val attributes = buildCapturePresetAttributes()
-        if (attributes == null) {
-            log("造采集预设 AudioAttributes 失败")
-            return null
-        }
         val ruleClass = Class.forName("android.media.audiopolicy.AudioMixingRule")
         val builderClass = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
         val builder = builderClass.getDeclaredConstructor().newInstance()
@@ -243,20 +250,31 @@ class VirtualDeviceRegistrar(
             "addRule",
             AudioAttributes::class.java,
             Int::class.javaPrimitiveType
-        ).invoke(builder, attributes, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET)
+        ).invoke(builder, attributes, matchTarget)
         ruleClass.getDeclaredMethod("build").invoke(builder)
-    }.onFailure { log("造混音规则异常：${it.message}") }.getOrNull()
+    }.onFailure { log("mixing rule failure: ${describe(it)}") }.getOrNull()
 
-    /** `AudioAttributes.Builder.setCapturePreset` 是隐藏 API。 */
-    private fun buildCapturePresetAttributes(): AudioAttributes? = runCatching {
+    /** `AudioAttributes.Builder.setCapturePreset` is a hidden API. */
+    private fun buildCapturePresetAttributes(preset: Int): AudioAttributes? = runCatching {
         val builder = AudioAttributes.Builder()
         AudioAttributes.Builder::class.java
             .getDeclaredMethod("setCapturePreset", Int::class.javaPrimitiveType)
-            .invoke(builder, CAPTURE_PRESET_VOICE_COMMUNICATION)
+            .invoke(builder, preset)
         builder.build()
-    }.onFailure { log("setCapturePreset 不可用：${it.message}") }.getOrNull()
+    }.onFailure { log("setCapturePreset unavailable: ${describe(it)}") }.getOrNull()
 
-    private fun buildMix(rule: Any, sampleRate: Int, device: AudioDeviceInfo?): Any? = runCatching {
+    /**
+     * Builds the mix.
+     *
+     * Key points:
+     * - **no device**: AOSP's own `AudioPlaybackCaptureConfiguration` does the same
+     *   (`setRouteFlags(LOOP_BACK | RENDER)` and nothing else). AOSP then derives
+     *   the device from the rule type: USAGE rule -> OUT_REMOTE_SUBMIX,
+     *   CAPTURE_PRESET rule -> IN_REMOTE_SUBMIX (an input device others can select).
+     * - route flags **must** be `LOOP_BACK | RENDER` (0x3), otherwise the server asks
+     *   for MODIFY_AUDIO_ROUTING and rejects a normal install.
+     */
+    private fun buildMix(rule: Any, sampleRate: Int): Any? = runCatching {
         val mixClass = Class.forName("android.media.audiopolicy.AudioMix")
         val builderClass = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
         val builder = builderClass.getDeclaredConstructor(rule.javaClass).newInstance(rule)
@@ -264,37 +282,17 @@ class VirtualDeviceRegistrar(
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(sampleRate)
-            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+            // AOSP notes the framework assumes output channel masks in AudioMixes.
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
             .build()
         builderClass.getDeclaredMethod("setFormat", AudioFormat::class.java).invoke(builder, format)
-
-        // RENDER 标志必须配一个设备，否则 build() 直接抛异常
-        var deviceSet = false
-        if (device != null) {
-            runCatching {
-                builderClass.getDeclaredMethod("setDevice", AudioDeviceInfo::class.java)
-                    .invoke(builder, device)
-                deviceSet = true
-            }.onFailure { log("setDevice(AudioDeviceInfo) 不可用：${it.message}") }
-        }
-        if (!deviceSet) {
-            runCatching {
-                builderClass.getDeclaredMethod(
-                    "setDevice",
-                    Int::class.javaPrimitiveType,
-                    String::class.java
-                ).invoke(builder, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "virtual_sound_card")
-                deviceSet = true
-            }.onFailure { log("setDevice(int,String) 不可用：${it.message}") }
-        }
-        if (!deviceSet) log("混音没有绑定设备，build() 可能会失败")
 
         builderClass.getDeclaredMethod("setRouteFlags", Int::class.javaPrimitiveType)
             .invoke(builder, ROUTE_FLAG_LOOP_BACK_RENDER)
         mixClass.getDeclaredMethod("build").invoke(builder)
-    }.onFailure { log("造混音异常：${it.message}") }.getOrNull()
+    }.onFailure { log("mix failure: ${describe(it)}") }.getOrNull()
 
-    /** AOSP：`AudioPolicy.Builder(Context)` + `addMix(AudioMix)` + `setMediaProjection(...)`。 */
+    /** AOSP: `AudioPolicy.Builder(Context)` + `addMix(AudioMix)` + `setMediaProjection(...)`. */
     private fun buildPolicy(mixObj: Any, projection: MediaProjection): Any? = runCatching {
         val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
         val builderClass = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
@@ -302,7 +300,7 @@ class VirtualDeviceRegistrar(
         val builder = try {
             builderClass.getDeclaredConstructor(Context::class.java).newInstance(context)
         } catch (e: Exception) {
-            log("AudioPolicy.Builder(Context) 不可用：${e.message}，改试无参构造")
+            log("AudioPolicy.Builder(Context) unavailable: ${describe(e)}, trying the no-arg constructor")
             builderClass.getDeclaredConstructor().newInstance()
         }
 
@@ -310,56 +308,67 @@ class VirtualDeviceRegistrar(
         runCatching {
             builderClass.getDeclaredMethod("addMix", mixObj.javaClass).invoke(builder, mixObj)
             mixed = true
-        }.onFailure { log("addMix 不可用：${it.message}") }
+        }.onFailure { log("addMix unavailable: ${describe(it)}") }
         if (!mixed) {
             runCatching {
                 builderClass.getDeclaredMethod("setMixes", List::class.java)
                     .invoke(builder, listOf(mixObj))
                 mixed = true
-            }.onFailure { log("setMixes 不可用：${it.message}") }
+            }.onFailure { log("setMixes unavailable: ${describe(it)}") }
         }
         if (!mixed) {
-            log("AudioPolicy.Builder 找不到加混音的方法")
+            log("AudioPolicy.Builder has no way to add a mix")
             return null
         }
 
-        // 投影令牌：免掉 MODIFY_AUDIO_ROUTING 的唯一入口
+        // The projection token is the only way to skip MODIFY_AUDIO_ROUTING.
         var projectionAttached = false
         runCatching {
             builderClass.getDeclaredMethod("setMediaProjection", MediaProjection::class.java)
                 .invoke(builder, projection)
             projectionAttached = true
         }.onFailure {
-            log("挂投影令牌失败（该 API 在本机被禁止反射）：${it.message}；" +
-                "改为无投影注册，系统多半会因缺少 MODIFY_AUDIO_ROUTING 拒绝")
+            log("cannot attach the projection token: ${describe(it)}; the system will likely reject us for missing MODIFY_AUDIO_ROUTING")
         }
-        log(if (projectionAttached) "策略已挂上投影令牌" else "策略未挂投影令牌")
+        log(if (projectionAttached) "policy carries the projection token" else "policy has no projection token")
 
         policyClass.getDeclaredMethod("build").invoke(builder)
-    }.onFailure { log("造策略异常：${it.message}") }.getOrNull()
-
-    /** 路线A：AudioManager.registerAudioPolicy（隐藏 API）。 */
-    private fun registerViaAudioManager(policyObj: Any): Int = runCatching {
-        val method = AudioManager::class.java
-            .getDeclaredMethod("registerAudioPolicy", policyObj.javaClass)
-        method.isAccessible = true
-        (method.invoke(audioManager, policyObj) as? Int) ?: -1
-    }.onFailure { log("路线A 异常：${it.message}") }.getOrDefault(-1)
+    }.onFailure { log("policy failure: ${describe(it)}") }.getOrNull()
 
     /**
-     * 路线B：直连 IAudioService，把投影令牌亲手递给服务端。
+     * Registers the policy.
      *
-     * `IAudioService.registerAudioPolicy(AudioPolicyConfig, int cb, boolean hasFocus,
-     * boolean isFocus, boolean isTest, boolean isVolume, IProjection projection)`
+     * Route A: `AudioManager.registerAudioPolicy` (hidden API, the client supplies the callback).
+     * Route B: talk to `IAudioService` directly and hand the projection token to the
+     * server ourselves (what the reference implementation does; on some ROMs it gets
+     * further than route A).
      */
-    private fun registerViaAudioService(policyObj: Any, projection: MediaProjection): Int = runCatching {
-        val binder = Class.forName("android.os.ServiceManager")
-            .getDeclaredMethod("getService", String::class.java)
-            .invoke(null, "audio") as IBinder
-        val stub = Class.forName("android.media.IAudioService\$Stub")
-        val service = stub.getDeclaredMethod("asInterface", IBinder::class.java).invoke(null, binder)
-            ?: throw IllegalStateException("IAudioService\$Stub.asInterface 返回 null")
+    private fun registerPolicy(policyObj: Any, projection: MediaProjection): String {
+        val notes = mutableListOf<String>()
 
+        val viaManager = runCatching {
+            val method = AudioManager::class.java
+                .getDeclaredMethod("registerAudioPolicy", policyObj.javaClass)
+            method.isAccessible = true
+            (method.invoke(audioManager, policyObj) as? Int) ?: -1
+        }
+        viaManager.onSuccess { notes += "AudioManager.registerAudioPolicy=$it" }
+            .onFailure { notes += "AudioManager.registerAudioPolicy failed: ${describe(it)}" }
+
+        val viaService = registerViaAudioService(policyObj, projection)
+        notes += "IAudioService.registerAudioPolicy=$viaService"
+
+        return notes.joinToString(", ")
+    }
+
+    /**
+     * Route B: talk to IAudioService directly and pass the projection token to the server.
+     *
+     * `IAudioService.registerAudioPolicy(AudioPolicyConfig, IAudioPolicyCallback,
+     *  boolean hasFocus, boolean isFocus, boolean isTest, boolean isVolume, IProjection)`
+     */
+    private fun registerViaAudioService(policyObj: Any, projection: MediaProjection): String = runCatching {
+        val service = audioService() ?: return@runCatching "no audio service"
         val config = policyObj.javaClass.getDeclaredMethod("getConfig").invoke(policyObj)
         val cb = policyObj.javaClass.getDeclaredMethod("cb").invoke(policyObj)
         val hasFocus = policyObj.javaClass.getDeclaredMethod("hasFocusListener").invoke(policyObj)
@@ -370,26 +379,68 @@ class VirtualDeviceRegistrar(
 
         val register = service.javaClass.methods.firstOrNull {
             it.name == "registerAudioPolicy" && it.parameterTypes.size == 7
-        } ?: throw IllegalStateException("IAudioService 没有 7 参 registerAudioPolicy")
+        } ?: throw IllegalStateException("IAudioService has no 7 argument registerAudioPolicy")
 
-        (register.invoke(service, config, cb, hasFocus, isFocus, isTest, isVolume, iProjection) as? Int)
-            ?: -1
-    }.onFailure { log("路线B 异常：${it.message}") }.getOrDefault(-1)
+        val result = register.invoke(service, config, cb, hasFocus, isFocus, isTest, isVolume, iProjection)
+        // The return type differs between Android versions (int / String), report it verbatim.
+        result?.toString() ?: "null"
+    }.onFailure { "IAudioService failed: ${describe(it)}" }.getOrDefault("failed")
 
+    /** Grabs the IAudioService proxy. */
+    private fun audioService(): Any? = runCatching {
+        val binder = Class.forName("android.os.ServiceManager")
+            .getDeclaredMethod("getService", String::class.java)
+            .invoke(null, "audio") as IBinder
+        val stub = Class.forName("android.media.IAudioService\$Stub")
+        stub.getDeclaredMethod("asInterface", IBinder::class.java).invoke(null, binder)
+    }.onFailure { log("cannot reach IAudioService: ${describe(it)}") }.getOrNull()
+
+    /** AudioTrack that injects audio into the mix. */
     private fun createTrackSource(policyObj: Any, mixObj: Any): AudioTrack? = runCatching {
         val method = policyObj.javaClass.getDeclaredMethod("createAudioTrackSource", mixObj.javaClass)
         method.isAccessible = true
-        method.invoke(policyObj, mixObj) as? AudioTrack
-    }.onFailure { log("创建混音音轨失败：${it.message}") }.getOrNull()
+        val track = method.invoke(policyObj, mixObj) as? AudioTrack
+        // 注入轨必须先 play()，否则写进去的数据不会真的进混音。
+        runCatching { track?.play() }
+        track
+    }.onFailure { log("cannot create the mix injection track: ${describe(it)}") }.getOrNull()
 
-    /** 在系统设备列表里找我们注册出来的 REMOTE_SUBMIX 输入设备。 */
+    /** AudioRecord that captures what flows through the mix. */
+    private fun createRecordSink(policyObj: Any, mixObj: Any): AudioRecord? = runCatching {
+        val method = policyObj.javaClass.getDeclaredMethod("createAudioRecordSink", mixObj.javaClass)
+        method.isAccessible = true
+        method.invoke(policyObj, mixObj) as? AudioRecord
+    }.onFailure { log("cannot create the mix listener track: ${describe(it)}") }.getOrNull()
+
+    /** Ids of every input-type REMOTE_SUBMIX in the system. */
+    private fun inputSubmixIds(): Set<Int> = runCatching {
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .filter { it.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
+            .map { it.id }
+            .toSet()
+    }.getOrDefault(emptySet())
+
+    /** Finds the input-type REMOTE_SUBMIX in the system device list. */
     fun findSubmix(): AudioDeviceInfo? = runCatching {
         audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
     }.getOrNull()
 
     private fun fail(reason: String): Result {
-        log("虚拟声卡注册失败：$reason")
+        log("virtual sound card registration failed: $reason")
         return Result(false, 0, "", reason)
+    }
+
+    /** Flattens the exception chain into one line so the log stays readable. */
+    private fun describe(e: Throwable?): String {
+        var current = e
+        var text = e?.message.orEmpty()
+        var depth = 0
+        while (current != null && depth < 5) {
+            if (!current.message.isNullOrBlank()) text = current.message!!
+            current = current.cause
+            depth++
+        }
+        return "${e?.javaClass?.simpleName ?: "?"}: $text".trim()
     }
 }
