@@ -592,8 +592,10 @@ class AudioEngine(
         if (min <= 0) return null
         val captureConfig = buildCaptureConfig() ?: return null
         return try {
+            // 注意：用了 setAudioPlaybackCaptureConfig 就**不能再调 setAudioSource**，
+            // 否则 AOSP 的 Preconditions 会抛
+            // IllegalStateException("Cannot both set audio source and set playback capture config")。
             AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
