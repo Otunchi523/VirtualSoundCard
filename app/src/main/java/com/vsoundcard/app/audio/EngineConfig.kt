@@ -40,6 +40,19 @@ data class EngineConfig(
     val speakerOutput: Boolean = false,
     /** 麦克风前置增益（dB），作用在 V2 噪声门之前，避免低电平被人声当噪声压掉。 */
     val micPreGainDb: Float = 0f,
+    /**
+     * 发布到虚拟总线时用 USAGE_MEDIA。这样我们的语音会进入 MediaProjection 的
+     * 捕获混音，输入型 REMOTE_SUBMIX 里就有处理后的声音，
+     * 直播伴侣把采集指向它就能采到（而不是房间原声）。
+     */
+    val publishAsMediaUsage: Boolean = false,
+    /**
+     * 全局静音麦克风（系统级开关，所有 App 的麦克风采集都会静音）。
+     *
+     * 用途：直播伴侣改从虚拟声卡取音之后，把房间原声彻底掐掉，
+     * 免得再被判「直播中包括无法识别的语言或文字」。
+     */
+    val globalMicMute: Boolean = false,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
