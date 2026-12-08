@@ -51,6 +51,8 @@ class AudioEngine(
     private val appContext: Context,
     private val log: (String) -> Unit,
     private val onStatus: (EngineStatus) -> Unit,
+    /** 授权内录不可用时的兜底：返回一个特权（shell）内录的 PCM 流。 */
+    private val shellStreamProvider: () -> java.io.InputStream? = { null },
 ) {
 
     companion object {
@@ -128,6 +130,14 @@ class AudioEngine(
                 sampleRate = FALLBACK_RATE
                 micRecord = createMicRecord(sampleRate)
                 sysRecord = createSystemRecord(sampleRate)
+            }
+            if (sysRecord == null) {
+                // 授权内录不可用 → 退到特权（shell）内录
+                val fallback = runCatching { shellStreamProvider() }.getOrNull()
+                if (fallback != null) {
+                    shellSystemStream = fallback
+                    log("授权内录不可用，已自动改用 Shizuku shell 内录")
+                }
             }
         }
 
@@ -224,6 +234,9 @@ class AudioEngine(
         }
         if (newConfig.monitorVolume != previous.monitorVolume) {
             applyMonitorVolume()
+        }
+        if (newConfig.useBusAsCommunicationDevice != previous.useBusAsCommunicationDevice) {
+            applyCommunicationDevice()
         }
         if (!EngineConfig.isLiveScenario(newConfig.scenario)) {
             v2Processor = null
@@ -324,7 +337,47 @@ class AudioEngine(
                 }
             )
             ensureBusTrack()
+            applyCommunicationDevice()
             updateStatus(status.copy(busAvailable = found != null, busDeviceId = found?.id ?: 0))
+        }
+    }
+
+    /**
+     * 把虚拟总线设为系统通信设备（Android 12+）。
+     *
+     * 这样一来，凡是使用 `USAGE_VOICE_COMMUNICATION` 采集的应用（例如直播伴侣
+     * 的语音通道）就会把总线当成麦克风，从而拿到我们处理后的音频。
+     * 能不能设成取决于 ROM —— `AudioManager` 会拒绝它不认识的设备类型。
+     */
+    private fun applyCommunicationDevice() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            if (config.useBusAsCommunicationDevice) {
+                log("设置通信设备需要 Android 12 及以上")
+            }
+            return
+        }
+        val device = if (config.useBusAsCommunicationDevice) remoteSubmix else null
+        if (config.useBusAsCommunicationDevice && device == null) {
+            log("虚拟总线还不存在，无法设为通信设备")
+            return
+        }
+        try {
+            val ok = if (device != null) {
+                audioManager.setCommunicationDevice(device)
+            } else {
+                // 清空只能用 clearCommunicationDevice()，setCommunicationDevice(null) 不允许
+                audioManager.clearCommunicationDevice()
+                true
+            }
+            log(
+                if (ok) {
+                    "通信设备已设为 ${device?.productName ?: "系统默认"}"
+                } else {
+                    "系统拒绝了通信设备设置（该 ROM 可能不允许 REMOTE_SUBMIX 作为通信设备）"
+                }
+            )
+        } catch (e: Exception) {
+            log("设置通信设备失败：${e.message}")
         }
     }
 
@@ -411,9 +464,16 @@ class AudioEngine(
     private fun createMicRecord(rate: Int): AudioRecord? {
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return null
+        // 抢占通信设备时，VOICE_COMMUNICATION 采集会被一起路由到总线，
+        // 所以改用普通 MIC，保证外接麦仍然采得到。
+        val source = if (config.useBusAsCommunicationDevice) {
+            MediaRecorder.AudioSource.MIC
+        } else {
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        }
         return try {
             val record = AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setAudioSource(source)
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -479,11 +539,15 @@ class AudioEngine(
                 .build()
                 .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
                 ?: run {
-                    log("系统总线初始化失败（可能未获得内录授权）")
+                    log("系统总线 AudioRecord 初始化失败（可能未获得内录授权）")
                     null
                 }
         } catch (e: Exception) {
-            log("系统总线打开异常: ${e.message}")
+            log(
+                "系统总线打开异常 (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}): " +
+                    "${e.javaClass.simpleName}: ${e.message}"
+            )
+            e.stackTrace.take(6).forEach { log("    at $it") }
             null
         }
     }
@@ -510,7 +574,24 @@ class AudioEngine(
                 "构建内录配置失败 (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}): " +
                     "${e.javaClass.simpleName}: ${e.message}"
             )
+            log(describeCaptureFailure(e))
+            e.stackTrace.take(6).forEach { log("    at $it") }
             null
+        }
+    }
+
+    /** 把常见的失败原因翻译成可操作的提示。 */
+    private fun describeCaptureFailure(e: Exception): String {
+        val message = (e.message ?: "").lowercase()
+        return when {
+            message.contains("can not project audio") || message.contains("cannot project audio") ->
+                "提示：这次授权可能只允许屏幕、没有音频。重新授权时请确保勾选了「共享音频」，否则内录不可用。"
+            message.contains("securityexception") ->
+                "提示：缺少录音权限或授权被系统撤销，请重新授权并允许麦克风。"
+            message.contains("not supported") ->
+                "提示：该设备/ROM 不支持 MediaProjection 内录，可以改用「用 shell 权限内录系统声音（Shizuku）」。"
+            else ->
+                "提示：可改用「用 shell 权限内录系统声音（Shizuku）」绕过这条链路。"
         }
     }
 
