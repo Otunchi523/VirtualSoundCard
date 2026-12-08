@@ -42,6 +42,7 @@ class CaptureService : Service() {
         private const val CHANNEL_ID = "virtual_sound_card"
         private const val NOTIFICATION_ID = 4711
         private const val CONSENT_TIMEOUT_MS = 60_000L
+        const val EXTRA_TEST_SECONDS = "test_seconds"
 
         /** Invoked once the foreground service is up, so the consent dialog can be shown. */
         @Volatile
@@ -94,6 +95,10 @@ class CaptureService : Service() {
                 engine.updateConfig(config)
                 engine.updateV2Params(Prefs.readV2(this))
                 publishStatus()
+            }
+
+            Bridge.ACTION_TEST_TONE -> {
+                engine.startTestTone(intent.getIntExtra(EXTRA_TEST_SECONDS, 5))
             }
 
             Bridge.ACTION_STOP -> stopEverything()
