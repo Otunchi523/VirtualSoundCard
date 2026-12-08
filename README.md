@@ -171,6 +171,44 @@ App 里对应「把虚拟总线设为通信设备（直播伴侣当麦克风用�
 
 注册成功与否完全取决于 ROM（华为改过音频策略，AOSP 里没装远程混音 HAL 的机器会报 `Unable to find audio module for submix`）。App 会把每一步的结果打进日志，包括具体卡在哪一步。
 
+## 把直播伴侣的采集重定向到虚拟声卡（v1.8.0）
+
+虚拟声卡注册出来还不够 —— **必须让直播伴侣去采它**，否则它采的还是系统麦克风，
+直播伴侣里就是房间原声（也正是被判违规封直播间的原因）。
+
+`CaptureRouter` 负责这一步，两条路：
+
+| 方式 | 说明 |
+| --- | --- |
+| `AudioManager.setCommunicationDevice()` | 公开 API（API 31+），影响走通信模式的 App |
+| `AudioManager.setPreferredDevicesForCapturePreset()` | 隐藏 API（@SystemApi），更彻底：所有用该采集预设的 App 都改道 |
+
+> **targetSdk 刻意用 33**：`setMediaProjection` / `setPreferredDevicesForCapturePreset`
+> 这两个注册虚拟声卡必需的非 SDK 接口，在 targetSdk 34+ 会被列入禁止反射名单
+> （lint `BlockedPrivateApi`）。参考实现 `VirtualSoundCard-1.1.27-mate50` 同样是 33。
+
+## 链路体检
+
+「直播链路自检」按钮会打印：
+
+- 虚拟声卡（REMOTE_SUBMIX 输入设备）在不在系统设备列表里；
+- **此刻谁在录音、录的是哪个设备**（`AudioManager.getActiveRecordingConfigurations()`
+  + `AudioRecordingConfiguration.getAudioDevice()`，公开 API）；
+- 系统全部输入/输出设备清单。
+
+判据很简单：如果「正在录音的设备」不是我们的 REMOTE_SUBMIX，说明直播伴侣还在用系统麦克风，
+它听到的就是房间原声。
+
+## 两个防封预设
+
+| 预设 | 作用 |
+| --- | --- |
+| **平台合规档** | 关掉 25/75Hz 背景音（持续机器音容易被判成「非语言音频」）、限幅留 1dB 余量、门限略提高 |
+| **零语音活动档** | 人声增益 0 —— 平台那一路没有任何语音活动，避免被判「无法识别的语言或文字」（声音改走推流到电脑） |
+
+> 参考实现的日志里写着「这不是理论风险 —— 平台已经这样判过一次」，
+> 所以 V2 链路里的常驻低频背景音本身就是封禁风险之一。
+
 ## 直播伴侣怎么取到声音
 
 **抖音直播伴侣手机版（`com.ss.android.ugc.livepro`）的音频设置里只能选真实麦克风/声卡**（"系统音频"通道是 PC 版才有），而 Android 的 `TYPE_REMOTE_SUBMIX` 又是**输出**设备、不会出现在别的 App 的麦克风列表里。
