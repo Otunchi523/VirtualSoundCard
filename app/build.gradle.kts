@@ -10,7 +10,11 @@ android {
     defaultConfig {
         applicationId = "com.vsoundcard.app"
         minSdk = 29
-        targetSdk = 34
+        // 刻意用 33：`AudioPolicy.Builder.setMediaProjection`、
+        // `AudioManager.setPreferredDevicesForCapturePreset` 这些注册虚拟声卡必需的
+        // 非 SDK 接口，在 targetSdk 34+ 会被列入禁止反射名单（lint: BlockedPrivateApi）。
+        // 参考实现（VirtualSoundCard-1.1.27-mate50）同样是 targetSdk 33。
+        targetSdk = 33
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
