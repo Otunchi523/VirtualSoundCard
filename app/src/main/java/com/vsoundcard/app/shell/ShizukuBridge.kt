@@ -50,8 +50,10 @@ class ShizukuBridge(
     /** Human readable state for the UI. */
     fun stateLabel(): String = when {
         !isInstalled -> "未安装 Shizuku"
-        !Shizuku.pingBinder() -> "Shizuku 未运行"
-        Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "Shizuku 已运行，未授权本 App"
+        !Shizuku.pingBinder() ->
+            "Shizuku 已安装但服务未运行 → 点「打开 Shizuku 启动服务」按提示用无线调试启动"
+        Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED ->
+            "Shizuku 已运行，但还没授权本 App → 点「请求 Shizuku 授权」"
         else -> "Shizuku 就绪（shell 权限）"
     }
 
