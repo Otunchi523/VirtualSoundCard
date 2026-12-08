@@ -30,8 +30,17 @@ class CaptureRouter(
         /** AudioAttributes.CAPTURE_PRESET_VOICE_COMMUNICATION */
         private const val CAPTURE_PRESET_VOICE_COMMUNICATION = 7
 
-        /** MediaRecorder.AudioSource.VOICE_COMMUNICATION */
-        private const val SOURCE_VOICE_COMMUNICATION = 7
+        /**
+         * 需要覆盖的采集预设（AudioAttributes.CAPTURE_PRESET_*）：
+         * GENERIC=1（普通 MIC）、VOICE_COMMUNICATION=7（语音/通话类）。
+         * 直播伴侣用哪个不确定，所以都设。
+         */
+        private val CAPTURE_PRESETS = intArrayOf(
+            CAPTURE_PRESET_VOICE_COMMUNICATION,
+            1,
+            5,
+            9
+        )
     }
 
     /** 重定向结果：分别记录两条路各自是否成功。 */
@@ -55,7 +64,8 @@ class CaptureRouter(
         }.onFailure { notes += "setCommunicationDevice 异常：${it.message}" }
         if (commOk) notes += "通信设备已指向虚拟声卡" else notes += "通信设备设置被拒绝"
 
-        // ② 隐藏 API：按采集预设重定向（更彻底）
+        // ② 隐藏 API：按采集预设重定向（更彻底）。
+        // 直播伴侣可能用 VOICE_COMMUNICATION，也可能用普通 MIC，所以几个预设都设一遍。
         runCatching {
             val method = AudioManager::class.java.getDeclaredMethod(
                 "setPreferredDevicesForCapturePreset",
@@ -63,8 +73,12 @@ class CaptureRouter(
                 List::class.java
             )
             method.isAccessible = true
-            method.invoke(audioManager, SOURCE_VOICE_COMMUNICATION, listOf(device))
-            method.invoke(audioManager, CAPTURE_PRESET_VOICE_COMMUNICATION, listOf(device))
+            var ok = false
+            for (preset in CAPTURE_PRESETS) {
+                runCatching { method.invoke(audioManager, preset, listOf(device)) }
+                    .onSuccess { ok = true }
+            }
+            if (!ok) throw IllegalStateException("所有采集预设都设置失败")
             preferredOk = true
         }.onFailure { notes += "setPreferredDevicesForCapturePreset 不可用：${it.message}" }
         if (preferredOk) notes += "采集预设已重定向到虚拟声卡"
@@ -84,7 +98,9 @@ class CaptureRouter(
                 List::class.java
             )
             method.isAccessible = true
-            method.invoke(audioManager, SOURCE_VOICE_COMMUNICATION, emptyList<AudioDeviceInfo>())
+            for (preset in CAPTURE_PRESETS) {
+                runCatching { method.invoke(audioManager, preset, emptyList<AudioDeviceInfo>()) }
+            }
         }
         log("已恢复系统默认采集路由")
     }
