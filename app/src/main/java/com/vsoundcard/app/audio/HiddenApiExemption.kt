@@ -102,7 +102,11 @@ object HiddenApiExemption {
 
         val overloads = overloads(vmClass)
         if (overloads.isEmpty()) {
-            log("隐藏 API 豁免失败：$VM_RUNTIME 上没有 $METHOD_NAME（该 ROM 改过？）")
+            // Android 12 之后 VMRuntime 上不再保证有这个方法（有些 ROM 直接去掉了）。
+            // 没有它也不一定是死路：android.media.audiopolicy.* 属于「unsupported」灰名单，
+            // 正常 targetSdk 下反射调用只会打一条警告，不会被拦。
+            log("$VM_RUNTIME 上没有 $METHOD_NAME（本 ROM 去掉了这个方法，跳过豁免）")
+            log("不用担心：audiopolicy 这些接口本来就在灰名单里，能直接反射调用；下面哪一步真被拦，日志会写清楚")
             return Result(false, "没有 $METHOD_NAME")
         }
 
