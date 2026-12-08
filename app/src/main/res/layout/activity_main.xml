@@ -302,6 +302,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
+        <Button
+            android:id="@+id/btnV2Reset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_reset_v2" />
+
         <TextView
             style="@style/SectionTitle"
             android:text="@string/section_recording" />
