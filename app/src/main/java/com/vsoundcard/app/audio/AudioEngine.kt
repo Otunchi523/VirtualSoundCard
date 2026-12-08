@@ -27,6 +27,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * The heart of the app: a virtual sound card.
@@ -786,9 +787,24 @@ class AudioEngine(
                 }
             }
 
-            if (processor != null && ++statusCounter >= 16) {
+            if (++statusCounter >= 16) {
                 statusCounter = 0
-                updateStatus(status.copy(v2Gain = processor.currentGain, v2Duck = processor.currentDuck))
+                var sumSquares = 0f
+                var frames = 0
+                for (i in 0 until CHUNK) {
+                    if (!micReady) break
+                    val v = mic[i]
+                    sumSquares += v * v
+                    frames++
+                }
+                val micRms = if (frames > 0) sqrt(sumSquares / frames) else 0f
+                updateStatus(
+                    status.copy(
+                        v2Gain = processor?.currentGain ?: status.v2Gain,
+                        v2Duck = processor?.currentDuck ?: status.v2Duck,
+                        micRms = micRms
+                    )
+                )
             }
         }
     }
