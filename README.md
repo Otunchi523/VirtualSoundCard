@@ -17,7 +17,8 @@ description: 免 root 的 Android 虚拟声卡 App —— 系统声音内录、�
 | 录下其他 App 正在播放的声音 | ✅ | `MediaProjection` + `AudioPlaybackCapture` |
 | 麦克风变声后自己监听 / 录音 | ✅ | WSOLA 时域伸缩 + 线性重采样（±12 半音） |
 | 把混合音频喂给「支持内录通道」的 App | ✅ | 写入系统 `TYPE_REMOTE_SUBMIX` 虚拟总线 |
-| 让微信 / Discord 把本 App 当成麦克风 | ❌ | 平台沙箱限制：非 root 下无法替换别家 App 的麦克风输入 |
+| 注册一块真正的虚拟声卡（输入型 REMOTE_SUBMIX） | ✅ | `AudioPolicy` + `AudioMix` + 录屏授权令牌（免 `MODIFY_AUDIO_ROUTING`） |
+| 让微信 / Discord 把本 App 当成麦克风 | ❌ | 平台沙箱限制：非 root 下无法替换别家 App 的麦克风输入（见下文「为什么走不通」） |
 | 把音频注入蜂窝通话 | ⚠️ 需 Shizuku | shell 权限下用 `USAGE_VOICE_COMMUNICATION` 送入通话上行，各机表现需实测 |
 | 用 shell 权限录到普通 App 录不到的系统声 | ⚠️ 需 Shizuku | shell 持有 `CAPTURE_AUDIO_OUTPUT`，可开特权 `REMOTE_SUBMIX` |
 
@@ -31,7 +32,40 @@ description: 免 root 的 Android 虚拟声卡 App —— 系统声音内录、�
 外接麦克风 → 代码处理(V2) → 虚拟声卡 → 手机版直播伴侣 → 平台
 ```
 
-切换到直播场景时会自动套用这套路由预设：关闭系统内录（避免把直播伴侣自己的播放声混回来）、关闭扬声器监听（避免啸叫）、打开虚拟总线发布（直播伴侣从总线取音频）。之后你仍可逐项手动调整。
+切换到直播场景时会自动套用这套路由预设：关闭系统内录（避免把直播伴侣自己的播放声混回来）、关闭扬声器监听（避免和扬声器外放叠加）、打开虚拟总线发布并改用 `USAGE_MEDIA` 发布（这样处理后的声音会进入内录混音，输入型 REMOTE_SUBMIX 里就有它）、打开内置扬声器外放。之后你仍可逐项手动调整。
+
+### 「虚拟声卡 → 直播伴侣」这一步在原生手机上为什么走不通
+
+这是本项目最容易被误解的一点，所以把 AOSP 12 的依据写在这里（都已核对源码）：
+
+| 办法 | 服务端做了什么 | 普通安装的结果 |
+| --- | --- | --- |
+| `AudioManager.setPreferredDevicesForCapturePreset(...)` | `AudioService.setPreferredDevicesForCapturePreset()` 第一行就是 `enforceModifyAudioRoutingPermission()` | ❌ 需要 `MODIFY_AUDIO_ROUTING`（signature\|privileged），普通安装拿不到，连 shell 包也没声明这个权限 |
+| `AudioManager.setCommunicationDevice(device)` | `AudioService` 里有一张 `VALID_COMMUNICATION_DEVICE_TYPES` 白名单（内置听筒/扬声器、蓝牙、有线耳机、USB、助听器、HDMI…） | ❌ `REMOTE_SUBMIX` 不在白名单里，会抛 `IllegalArgumentException: invalid device type 25`；而且这个 API 只接受**输出**设备 |
+| 让直播伴侣自己去选虚拟声卡 | 取决于 App 自己的麦克风列表实现 | ⚠️ 有的 App 只列麦克风类型设备；注册成功的新设备有时会出现在列表里 |
+
+所以结论是：**在非 root、没有平台签名的手机上，没有公开 API 能把别的 App 的麦克风输入换成我们的虚拟声卡。**
+能落地的是三条物理/工程路径：
+
+1. **内置扬声器外放 → 内置麦拾取**：处理后的声音从扬声器出来，直播伴侣的内置麦把它收进去。风险是房间原声也会被收进去（AEC 一般不会抵消我们这一路，因为 AEC 的参考信号是直播伴侣自己的下行）。
+2. **USB 声卡硬件内放**：外接麦 → USB 声卡输入 → 手机采集处理 → 输出到 USB 声卡 → 硬件回路回 USB 麦克风口。这条路没有 AEC、没有拾音损失，是目前最干净的。
+3. **平台签名 / root + priv-app**：拿到 `MODIFY_AUDIO_ROUTING` 后，第 1 条表格里的第一行才成立，虚拟声卡才真正能顶替别的 App 的麦克风。
+
+App 里对应的功能：
+
+- **注册虚拟声卡**（`VirtualDeviceRegistrar`）：注册两条混音
+  - **recorders 混音**（虚拟麦克风）：规则 `RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET`（VOICE_COMMUNICATION）→ `MIX_TYPE_RECORDERS`，AOSP 叫它 **injector**：「Injects an audio signal into the framework to **replace a recording source**」。我们用 `createAudioTrackSource()` 往里写处理后的声音，**所有用 VOICE_COMMUNICATION 采集的 App（包括直播伴侣）采到的就不是内置麦，而是我们的声音**；系统里同时多出一块输入型 REMOTE_SUBMIX 设备。
+  - **players 混音**（发布/监听）：规则 `RULE_MATCH_ATTRIBUTE_USAGE`（USAGE_MEDIA）→ `MIX_TYPE_PLAYERS`，设备变成 OUT_REMOTE_SUBMIX，用 `createAudioRecordSink()` 可以把 submix 里流过的声音录下来做验证。
+
+  > ⚠️ 这两条混音的形状不能随便改：路由标志**必须**是 `ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER`（0x3），而且**不能**调 `setDevice(...)`。
+  > 服务端 `AudioService.isPolicyRegisterAllowed()` 写死了「RENDER|LOOPBACK 的混音用录屏授权令牌就够，其它形状要 `MODIFY_AUDIO_ROUTING`」；AOSP 自己的 `AudioPlaybackCaptureConfiguration` 也正是只设 `setFormat` + `setRouteFlags(LOOP_BACK|RENDER)`。少一个 RENDER，普通安装就会被拒。
+  > 另外 AOSP 的 `AudioPolicy.checkMixReadyToUse()` 规定：`createAudioTrackSource` 只接受 `MIX_TYPE_RECORDERS` 的混音，`createAudioRecordSink` 只接受 `MIX_TYPE_PLAYERS` 的混音 —— 两者不能接反。
+  > 最后一条实践细节：注入生效后，**本 App 自己的麦克风采集也不能再用 VOICE_COMMUNICATION**（会被一起顶替成自激），所以直播场景下内部采集固定用普通 MIC。
+
+- **「发布到虚拟总线 REMOTE_SUBMIX」+「发布时用 USAGE_MEDIA」**：把处理后的声音送进系统 submix，输入型 REMOTE_SUBMIX 里就有它（发布成 `USAGE_MEDIA` 时会自动把系统内录这一路从混合里摘掉，避免自激）。
+- **「全局静音麦克风」**：系统级开关，开了之后所有 App 的麦克风采集都是静音的 —— 用来在直播伴侣已经改从虚拟声卡取音之后，把房间原声彻底掐掉（注意：它同样会静音**我们自己的**外接麦采集，用之前先确认注入已经生效）。停止服务会自动恢复。
+- **「载波自检」**：播放 1 kHz 测试音的同时，录下系统 submix 里流过的声音，用 Goertzel 测 1 kHz 分量，客观回答「我们的发布到底生效没有」。
+- **「链路体检」**：打印隐藏 API 豁免结果、虚拟声卡注册结果、系统输入/输出设备（含地址）、当前正在录音的 App 用的哪个设备。**如果直播伴侣的采集设备变成了我们注册的输入型 REMOTE_SUBMIX，就说明顶替成功了。**
 
 ### V2 处理核心（对齐 `douyin_v2_engine.DouyinV2Processor`）
 
