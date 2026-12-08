@@ -228,7 +228,7 @@ class AudioEngine(
         val previous = config
         config = newConfig
         if (previous.publishToBus != newConfig.publishToBus || previous.monitorEnabled != newConfig.monitorEnabled ||
-            previous.monitorDeviceId != newConfig.monitorDeviceId
+            previous.monitorDeviceId != newConfig.monitorDeviceId || previous.publishAsMediaUsage != newConfig.publishAsMediaUsage
         ) {
             ensureBusTrack()
             ensureMonitorTrack()
@@ -249,7 +249,7 @@ class AudioEngine(
             ensureSpeakerTrack()
         }
         if (newConfig.useBusAsCommunicationDevice != previous.useBusAsCommunicationDevice) {
-            applyCommunicationDevice()
+            log("通信设备切换由采集路由层处理，这里只刷新设备列表")
         }
         if (!EngineConfig.isLiveScenario(newConfig.scenario)) {
             v2Processor = null
@@ -369,49 +369,20 @@ class AudioEngine(
                 }
             )
             ensureBusTrack()
-            applyCommunicationDevice()
             updateStatus(status.copy(busAvailable = found != null, busDeviceId = found?.id ?: 0))
         }
     }
 
     /**
-     * 把虚拟总线设为系统通信设备（Android 12+）。
+     * 找系统里的**输入型** REMOTE_SUBMIX。
      *
-     * 这样一来，凡是使用 `USAGE_VOICE_COMMUNICATION` 采集的应用（例如直播伴侣
-     * 的语音通道）就会把总线当成麦克风，从而拿到我们处理后的音频。
-     * 能不能设成取决于 ROM —— `AudioManager` 会拒绝它不认识的设备类型。
+     * 采集重定向（把别的 App 的麦克风换成虚拟声卡）统一由 [CaptureRouter] 处理，
+     * 这里只负责把设备找出来给上层用。
      */
-    private fun applyCommunicationDevice() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            if (config.useBusAsCommunicationDevice) {
-                log("设置通信设备需要 Android 12 及以上")
-            }
-            return
-        }
-        val device = if (config.useBusAsCommunicationDevice) remoteSubmix else null
-        if (config.useBusAsCommunicationDevice && device == null) {
-            log("虚拟总线还不存在，无法设为通信设备")
-            return
-        }
-        try {
-            val ok = if (device != null) {
-                audioManager.setCommunicationDevice(device)
-            } else {
-                // 清空只能用 clearCommunicationDevice()，setCommunicationDevice(null) 不允许
-                audioManager.clearCommunicationDevice()
-                true
-            }
-            log(
-                if (ok) {
-                    "通信设备已设为 ${device?.productName ?: "系统默认"}"
-                } else {
-                    "系统拒绝了通信设备设置（该 ROM 可能不允许 REMOTE_SUBMIX 作为通信设备）"
-                }
-            )
-        } catch (e: Exception) {
-            log("设置通信设备失败：${e.message}")
-        }
-    }
+    fun findInputSubmix(): AudioDeviceInfo? = runCatching {
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
+    }.getOrNull()
 
     private fun ensureBusTrack() {
         val device = remoteSubmix
@@ -426,7 +397,16 @@ class AudioEngine(
         releaseTrack(busTrack)
         busTrack = null
         busDeviceId = NO_DEVICE
-        val track = createTrack(sampleRate, AudioAttributes.USAGE_UNKNOWN, device, AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        // 发布音频的 usage 很关键：
+        // 用 USAGE_MEDIA 时，我们的语音会进入 MediaProjection 的捕获混音，
+        // 于是输入型 REMOTE_SUBMIX 里就有我们的处理后声音，
+        // 直播伴侣把采集指向它就能采到（而不是房间原声）。
+        val usage = if (config.publishAsMediaUsage) {
+            AudioAttributes.USAGE_MEDIA
+        } else {
+            AudioAttributes.USAGE_UNKNOWN
+        }
+        val track = createTrack(sampleRate, usage, device, AudioAttributes.CONTENT_TYPE_SONIFICATION)
         if (track == null) {
             log("无法创建虚拟总线输出")
             updateStatus(status.copy(publishing = false))
@@ -435,7 +415,10 @@ class AudioEngine(
         track.play()
         busTrack = track
         busDeviceId = device.id
-        log("已把混合音频发布到虚拟总线 (REMOTE_SUBMIX id=${device.id})")
+        log(
+            "已把混合音频发布到虚拟总线 (REMOTE_SUBMIX id=${device.id}，usage=" +
+                if (usage == AudioAttributes.USAGE_MEDIA) "MEDIA（会进入内录混音）" else "UNKNOWN"
+        )
         updateStatus(status.copy(publishing = true))
     }
 
@@ -531,9 +514,13 @@ class AudioEngine(
     private fun createMicRecord(rate: Int): AudioRecord? {
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return null
-        // 抢占通信设备时，VOICE_COMMUNICATION 采集会被一起路由到总线，
-        // 所以改用普通 MIC，保证外接麦仍然采得到。
-        val source = if (config.useBusAsCommunicationDevice) {
+        // 抢占通信设备 / 注入虚拟声卡时，VOICE_COMMUNICATION 采集会被一起顶替
+        // （那正是我们想要的：直播伴侣改从我们这里取音）。
+        // 但**自己**的麦克风采集如果也用 VOICE_COMMUNICATION，就会采到自己注入的声音，
+        // 变成自激，所以内部采集一律用普通 MIC，保证外接麦仍然采得到。
+        val injectorActive = config.useBusAsCommunicationDevice ||
+            EngineConfig.isLiveScenario(config.scenario)
+        val source = if (injectorActive) {
             MediaRecorder.AudioSource.MIC
         } else {
             MediaRecorder.AudioSource.VOICE_COMMUNICATION
@@ -812,7 +799,9 @@ class AudioEngine(
                 processor.process(mic, CHUNK, v2Out)
             }
 
-            val sysGain = config.systemGain
+            // 发布用 USAGE_MEDIA 时，内录会把自己发布出去的声音也录回来，
+            // 再混回去就是自激（越混越大）。所以这一路直接掐掉。
+            val sysGain = if (config.publishAsMediaUsage) 0f else config.systemGain
             val micGain = config.micGain
             val toneActive = testToneActive
             val toneStep = 2.0 * PI * 1000.0 / sampleRate
