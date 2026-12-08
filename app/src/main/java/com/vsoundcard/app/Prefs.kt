@@ -41,6 +41,7 @@ object Prefs {
     private const val KEY_V2_RELEASE = "v2_release"
     private const val KEY_V2_DUCK_DOWN = "v2_duck_down"
     private const val KEY_V2_DUCK_RECOVER = "v2_duck_recover"
+    private const val KEY_V2_COMMON_MIX = "v2_common_mix"
 
     fun read(context: Context): EngineConfig {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -109,6 +110,7 @@ object Prefs {
             gainReleaseSmooth = prefs.getFloat(KEY_V2_RELEASE, defaults.gainReleaseSmooth),
             duckDownSmooth = prefs.getFloat(KEY_V2_DUCK_DOWN, defaults.duckDownSmooth),
             duckRecoverSmooth = prefs.getFloat(KEY_V2_DUCK_RECOVER, defaults.duckRecoverSmooth),
+            commonMix = prefs.getFloat(KEY_V2_COMMON_MIX, defaults.commonMix),
         )
     }
 
@@ -128,6 +130,7 @@ object Prefs {
             .putFloat(KEY_V2_RELEASE, params.gainReleaseSmooth)
             .putFloat(KEY_V2_DUCK_DOWN, params.duckDownSmooth)
             .putFloat(KEY_V2_DUCK_RECOVER, params.duckRecoverSmooth)
+            .putFloat(KEY_V2_COMMON_MIX, params.commonMix)
             .apply()
     }
 }
