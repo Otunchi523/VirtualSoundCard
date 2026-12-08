@@ -158,6 +158,26 @@ app/src/main/java/com/vsoundcard/app/
 └── service/CaptureService.kt    # mediaProjection 前台服务
 ```
 
+## V2 跨语言对拍（Android ↔ Python）
+
+`tools/` 下是一套数值对拍工具，用来验证 Android 版 V2 与 Python 版 `douyin_v2_engine` 的输出是否逐样本一致：
+
+```bash
+# 1. 生成参考输入（4 秒，依次覆盖静音/人声/低频隆隆声/门限临界噪声）
+python tools/v2_signal.py
+
+# 2. Kotlin 侧跑同一段信号，输出 tools/v2_kotlin_out.wav
+./gradlew :app:testDebugUnitTest
+
+# 3. Python 侧跑引擎，输出 tools/v2_python_out.wav
+python tools/v2_python_ref.py /path/to/douyin_v2_engine.py
+
+# 4. 逐样本对比
+python tools/v2_compare.py
+```
+
+对拍报告会给出 RMS、最大绝对偏差、相关系数、首个发散帧的位置，并检查两边是否都满足 L/R 反相。
+
 ## License
 
 MIT，见 [LICENSE](LICENSE)。
