@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.vsoundcard.app.audio.EngineConfig
 import com.vsoundcard.app.audio.EngineStatus
 import com.vsoundcard.app.audio.V2Params
+import com.vsoundcard.app.audio.CaptureRouter
 import com.vsoundcard.app.audio.DeviceLister
 import com.vsoundcard.app.media.ProjectionActivity
 import com.vsoundcard.app.service.CaptureService
@@ -298,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnSelfCheck.setOnClickListener {
-            appendLog("=== 链路自检 ===")
+            appendLog("=== 链路体检 ===")
             appendLog("Android ${android.os.Build.VERSION.RELEASE} / API ${android.os.Build.VERSION.SDK_INT}")
             appendLog("场景=${config.scenario} 内录=${config.captureSystem} 监听=${config.monitorEnabled} 总线发布=${config.publishToBus}")
             appendLog("采集设备 id=${config.micDeviceId} 监听设备 id=${config.monitorDeviceId} 监听音量=${config.monitorVolume}")
@@ -307,8 +308,37 @@ class MainActivity : AppCompatActivity() {
                 "系统虚拟声卡=${status.virtualDeviceRegistered} id=${status.virtualDeviceId} " +
                     "地址=${status.virtualDeviceAddress}"
             )
-            DeviceLister.list(audioManager).lineSequence().forEach { appendLog(it.trim()) }
-            appendLog("自检完成")
+            val router = CaptureRouter(audioManager, ::appendLog)
+            router.report(status.virtualDeviceId).lineSequence().forEach { appendLog(it.trimEnd()) }
+            appendLog("体检完成")
+        }
+
+        binding.btnCompliantPreset.setOnClickListener {
+            // 平台合规档：去掉 25/75Hz 背景音（机器音容易被判成非语言），
+            // 限幅留 1 dB 余量，门限略提高让底噪更干净。
+            applyV2Preset(
+                Prefs.readV2(this).copy(
+                    lowWaveGain = 0f,
+                    ultraWaveGain = 0f,
+                    outputLimit = 0.89f,
+                    noiseThreshold = 0.02f,
+                    toneDuckWhenVoice = 1f
+                ),
+                "已套用平台合规档：背景音关闭、限幅 0.89、门限 0.02"
+            )
+        }
+
+        binding.btnZeroActivityPreset.setOnClickListener {
+            // 零语音活动档：人声增益 0，平台那一路没有任何语音活动，
+            // 避免被判「无法识别的语言或文字」而封直播间（声音改走推流到电脑）。
+            applyV2Preset(
+                Prefs.readV2(this).copy(
+                    voiceGain = 0f,
+                    lowWaveGain = 0f,
+                    ultraWaveGain = 0f
+                ),
+                "已套用零语音活动档：人声增益 0（平台听不到语音活动）"
+            )
         }
 
         binding.spinScenario.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -738,6 +768,15 @@ class MainActivity : AppCompatActivity() {
             pushConfig()
             appendLog("V2 参数已恢复默认")
         }
+    }
+
+    /** 套用一套 V2 预设（合规档 / 零语音活动档），并立即下发到引擎。 */
+    private fun applyV2Preset(params: V2Params, message: String) {
+        v2Params = params
+        renderV2Params()
+        Prefs.writeV2(this, v2Params)
+        pushConfig()
+        appendLog(message)
     }
 
     private fun renderV2Params() {
