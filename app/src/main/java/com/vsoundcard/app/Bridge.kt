@@ -39,6 +39,7 @@ object Bridge {
     private const val EXTRA_MIC_PRE_GAIN = "cfg_mic_pre_gain"
     private const val EXTRA_PUBLISH_MEDIA = "cfg_publish_media"
     private const val EXTRA_GLOBAL_MIC_MUTE = "cfg_global_mic_mute"
+    private const val EXTRA_SHELL_INJECTOR = "cfg_shell_injector"
 
     private const val ST_RUNNING = "st_running"
     private const val ST_BUS_AVAILABLE = "st_bus_available"
@@ -59,6 +60,7 @@ object Bridge {
     private const val ST_VDEV_OK = "st_vdev_ok"
     private const val ST_VDEV_ID = "st_vdev_id"
     private const val ST_VDEV_ADDR = "st_vdev_addr"
+    private const val ST_INJECTOR = "st_injector"
 
     fun putConfig(intent: Intent, config: EngineConfig): Intent = intent.apply {
         putExtra(EXTRA_CAPTURE_SYSTEM, config.captureSystem)
@@ -81,6 +83,7 @@ object Bridge {
         putExtra(EXTRA_MIC_PRE_GAIN, config.micPreGainDb)
         putExtra(EXTRA_PUBLISH_MEDIA, config.publishAsMediaUsage)
         putExtra(EXTRA_GLOBAL_MIC_MUTE, config.globalMicMute)
+        putExtra(EXTRA_SHELL_INJECTOR, config.useShellInjector)
     }
 
     fun readConfig(intent: Intent): EngineConfig = EngineConfig(
@@ -104,6 +107,7 @@ object Bridge {
         micPreGainDb = intent.getFloatExtra(EXTRA_MIC_PRE_GAIN, 0f),
         publishAsMediaUsage = intent.getBooleanExtra(EXTRA_PUBLISH_MEDIA, false),
         globalMicMute = intent.getBooleanExtra(EXTRA_GLOBAL_MIC_MUTE, false),
+        useShellInjector = intent.getBooleanExtra(EXTRA_SHELL_INJECTOR, true),
     )
 
     fun putStatus(intent: Intent, status: EngineStatus): Intent = intent.apply {
@@ -126,6 +130,7 @@ object Bridge {
         putExtra(ST_VDEV_OK, status.virtualDeviceRegistered)
         putExtra(ST_VDEV_ID, status.virtualDeviceId)
         putExtra(ST_VDEV_ADDR, status.virtualDeviceAddress)
+        putExtra(ST_INJECTOR, status.injectorActive)
     }
 
     fun readStatus(intent: Intent): EngineStatus = EngineStatus(
@@ -148,5 +153,6 @@ object Bridge {
         virtualDeviceRegistered = intent.getBooleanExtra(ST_VDEV_OK, false),
         virtualDeviceId = intent.getIntExtra(ST_VDEV_ID, 0),
         virtualDeviceAddress = intent.getStringExtra(ST_VDEV_ADDR).orEmpty(),
+        injectorActive = intent.getBooleanExtra(ST_INJECTOR, false),
     )
 }
