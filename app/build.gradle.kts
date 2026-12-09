@@ -10,13 +10,14 @@ android {
     defaultConfig {
         applicationId = "com.vsoundcard.app"
         minSdk = 29
-        // 刻意用 33：`AudioPolicy.Builder.setMediaProjection`、
-        // `AudioManager.setPreferredDevicesForCapturePreset` 这些注册虚拟声卡必需的
-        // 非 SDK 接口，在 targetSdk 34+ 会被列入禁止反射名单（lint: BlockedPrivateApi）。
-        // 参考实现（VirtualSoundCard-1.1.27-mate50）同样是 targetSdk 33。
-        targetSdk = 33
-        versionCode = 23
-        versionName = "2.2.1"
+        // 刻意用 28：ART 对 targetSdk ≤ 28 的应用用「kDefault」隐藏 API 策略，
+        // 这时 max-target-* 类的接口（如 `AudioPolicy.Builder.setMediaProjection`）
+        // **不会被拦**；targetSdk 29+ 切到严格策略后，恰恰是这个方法在部分 ROM 上
+        // 反射查找直接抛 NoSuchMethodException（真机日志实测）。
+        // 另外 targetSdk ≤ 28 也不会触发 lint 的 BlockedPrivateApi（34+ 才拦）。
+        targetSdk = 28
+        versionCode = 24
+        versionName = "2.2.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -29,6 +30,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+
+    lint {
+        // targetSdk 28 是刻意的：为了拿到 ART 的宽松隐藏 API 策略
+        // （max-target-* 接口不再被拦），这是注册虚拟声卡的关键。
+        // 侧载自用没问题；上架 Google Play 需要按其要求提升 targetSdk。
+        disable += "ExpiredTargetSdkVersion"
     }
 
     compileOptions {
