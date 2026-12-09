@@ -131,6 +131,37 @@ gradle wrapper --gradle-version 8.7  # 可选：生成 ./gradlew
 
 CI 配置见 `ci/build-apk.yml`（复制到 `.github/workflows/build-apk.yml` 即可启用，GitHub 只认该目录）。
 
+## 虚拟麦克风注入器（v2.3.0，直播链路的正路）
+
+这一版的重点：**用 Shizuku 的 shell 进程注册 AOSP 的 injector 混音**，
+让所有用 `VOICE_COMMUNICATION` / `MIC` / `DEFAULT` / `VOICE_RECOGNITION` 采集的 App
+（抖音直播伴侣手机版的语音通道就是 `source=7`）**听到的都不是手机麦克风，而是我们写进去的 PCM**。
+
+依据是 GitHub 上两个已发布的开源实现（可直接对照）：
+
+- [prototux/AARE](https://github.com/prototux/AARE) → `audio/ShellMicInjector.kt`：
+  「in the Shizuku helper, **as the shell, which holds MODIFY_AUDIO_ROUTING**」
+- [Taocrypt/MicMask](https://github.com/Taocrypt/MicMask) → 「借助 Shizuku 以 shell 身份注入麦克风」
+
+关键点（AOSP `android.media.audiopolicy`）：
+
+| 步骤 | 做法 |
+| --- | --- |
+| 混音规则 | `addRule(attrs{capturePreset=源}, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET)` → `MIX_TYPE_RECORDERS`（AOSP 称之为 **injector**） |
+| 混音 | `setRouteFlags(ROUTE_FLAG_LOOP_BACK=0x2)`，**不设设备** → 系统自动认成 IN_REMOTE_SUBMIX |
+| 策略 | `AudioPolicy.Builder(context).addMix(mix).setLooper(looper).build()` → `AudioManager.registerAudioPolicy(policy)` |
+| 注入轨 | `AudioTrack(AudioAttributes(usage=USAGE_VIRTUAL_SOURCE=15, tag="addr="+regId))` —— AOSP 的 `addressForTag(mix)` 就是 `"addr=" + regId` |
+| PCM | App 把处理后的 PCM 写进 shell 进程的 stdin，shell 进程喂给注入轨 |
+
+为什么这条路能同时解决两个问题：
+
+1. **不再抢麦克风**：注入器接管的是「采集源」，物理麦克风可以完全不被占用，
+   直播伴侣也就不会再弹「麦克风权限被抢占 / 暂时无法录音」；
+2. **房间原声进不来**：伴侣采到的是我们的处理后声音，不是房间。
+
+配合 App 侧的两个细节：直播场景下**我们自己的采集源用 `CAMCORDER`**（不在注入器顶替的集合里，
+所以我们不会把自己顶替、不会自激），以及注入轨的 PCM 走独立的管道。
+
 ## 变声器是怎么做的
 
 **WSOLA（waveform similarity overlap-add）+ 线性重采样**：
