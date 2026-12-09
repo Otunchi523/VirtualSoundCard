@@ -57,6 +57,10 @@
     <string name="opt_capture_mic">采集麦克风</string>
     <string name="opt_publish_bus">发布到虚拟总线 REMOTE_SUBMIX</string>
     <string name="opt_publish_media">发布时用 USAGE_MEDIA（进内录混音，输入型声卡里才有声音）</string>
+    <string name="dialog_shizuku_needed_title">虚拟麦克风需要 Shizuku</string>
+    <string name="dialog_shizuku_needed_message">直播场景要用「虚拟麦克风注入器」把处理后的声音顶替直播伴侣的麦克风，这一步靠 Shizuku 的 shell 权限完成。\n\nShizuku 服务现在没有运行：\n1. 打开 Shizuku，按它的提示用「无线调试」启动服务（手机重启后要重来一次）；\n2. 回到这里点「请求 Shizuku 授权」；\n3. 回到本页重新启动虚拟声卡。\n\n不启动也能继续，但直播伴侣会继续用系统麦克风，房间里的声音会直接进直播间。</string>
+    <string name="action_continue_anyway">仍然继续</string>
+    <string name="error_shizuku_open">无法打开 Shizuku，请手动启动它</string>
     <string name="opt_shell_injector">用 Shizuku 虚拟麦克风（注入器，免 root 的正路）</string>
     <string name="detail_injector">虚拟麦克风注入器：%1$s</string>
     <string name="opt_global_mic_mute">全局静音麦克风（掐掉房间原声，防被判违规）</string>
