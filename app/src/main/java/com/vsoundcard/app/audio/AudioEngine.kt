@@ -86,6 +86,7 @@ class AudioEngine(
     private var projection: MediaProjection? = null
     private var shellSystemStream: java.io.InputStream? = null
     private var uplinkSink: java.io.OutputStream? = null
+    private var injectorSink: java.io.OutputStream? = null
 
     private val micRing = PcmRingBuffer(1 shl 12)
     private val sysRing = PcmRingBuffer(1 shl 13)
@@ -118,6 +119,7 @@ class AudioEngine(
 
         this.projection = sources.projection
         this.uplinkSink = sources.uplinkSink
+        this.injectorSink = sources.injectorSink
         this.shellSystemStream = sources.shellSystemStream
 
         sampleRate = RATE
@@ -268,6 +270,11 @@ class AudioEngine(
     /** 设置「往虚拟声卡送音频」的音轨（注册成功后由 VirtualDeviceRegistrar 提供）。 */
     fun setSubmixSink(track: AudioTrack?) {
         submixSink = track
+    }
+
+    /** 虚拟麦克风注入器是否在跑。 */
+    fun setInjectorActive(active: Boolean) {
+        updateStatus(status.copy(injectorActive = active))
     }
 
     /** 记录虚拟声卡的注册结果，用于界面提示。 */
@@ -514,16 +521,15 @@ class AudioEngine(
     private fun createMicRecord(rate: Int): AudioRecord? {
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return null
-        // 抢占通信设备 / 注入虚拟声卡时，VOICE_COMMUNICATION 采集会被一起顶替
-        // （那正是我们想要的：直播伴侣改从我们这里取音）。
-        // 但**自己**的麦克风采集如果也用 VOICE_COMMUNICATION，就会采到自己注入的声音，
-        // 变成自激，所以内部采集一律用普通 MIC，保证外接麦仍然采得到。
-        val injectorActive = config.useBusAsCommunicationDevice ||
-            EngineConfig.isLiveScenario(config.scenario)
-        val source = if (injectorActive) {
-            MediaRecorder.AudioSource.MIC
-        } else {
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        // 直播场景下，我们的采集源**不能**落在注入器顶替的集合里
+        // （VOICE_COMMUNICATION / MIC / DEFAULT / VOICE_RECOGNITION），
+        // 否则我们自己也会被顶替 → 采到注入的音频 → 自激。
+        // CAMCORDER 不在集合里，且关掉 AGC/AEC，正好是我们要的原声。
+        val live = EngineConfig.isLiveScenario(config.scenario)
+        val source = when {
+            live -> MediaRecorder.AudioSource.CAMCORDER
+            config.useBusAsCommunicationDevice -> MediaRecorder.AudioSource.MIC
+            else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
         }
         return try {
             val record = AudioRecord.Builder()
@@ -840,13 +846,23 @@ class AudioEngine(
             submixSink?.let { runCatching { it.write(outShorts, 0, outShorts.size, AudioTrack.WRITE_BLOCKING) } }
             writer?.let { runCatching { it.write(outShorts, outShorts.size) } }
 
+            for (i in outShorts.indices) {
+                val value = outShorts[i].toInt()
+                outBytes[i * 2] = (value and 0xFF).toByte()
+                outBytes[i * 2 + 1] = ((value shr 8) and 0xFF).toByte()
+            }
+
+            // 虚拟麦克风（shell 注入器）：这里写出去的 PCM 会被所有
+            // VOICE_COMMUNICATION 采集者听到 —— 直播伴侣采到的就是我们的处理后声音。
+            injectorSink?.let { sink ->
+                runCatching {
+                    sink.write(outBytes, 0, outBytes.size)
+                    sink.flush()
+                }
+            }
+
             uplinkSink?.let { sink ->
                 runCatching {
-                    for (i in outShorts.indices) {
-                        val value = outShorts[i].toInt()
-                        outBytes[i * 2] = (value and 0xFF).toByte()
-                        outBytes[i * 2 + 1] = ((value shr 8) and 0xFF).toByte()
-                    }
                     sink.write(outBytes, 0, outBytes.size)
                     sink.flush()
                 }
