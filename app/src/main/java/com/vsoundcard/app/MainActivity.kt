@@ -189,6 +189,18 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+        binding.swShellInjector.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            config = config.copy(useShellInjector = checked)
+            pushConfig()
+            appendLog(
+                if (checked) {
+                    "已启用虚拟麦克风注入器（需要 Shizuku 就绪；启动服务时才会真正拉起）"
+                } else {
+                    "已关闭虚拟麦克风注入器"
+                }
+            )
+        }
         binding.swGlobalMicMute.setOnCheckedChangeListener { _, checked ->
             if (updatingUi) return@setOnCheckedChangeListener
             config = config.copy(globalMicMute = checked)
@@ -484,6 +496,7 @@ class MainActivity : AppCompatActivity() {
         binding.swPublishBus.isChecked = config.publishToBus
         binding.swPublishMedia.isChecked = config.publishAsMediaUsage
         binding.swGlobalMicMute.isChecked = config.globalMicMute
+        binding.swShellInjector.isChecked = config.useShellInjector
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swShellCapture.isChecked = config.useShellCapture
@@ -589,6 +602,7 @@ class MainActivity : AppCompatActivity() {
         binding.swPublishBus.isChecked = config.publishToBus
         binding.swPublishMedia.isChecked = config.publishAsMediaUsage
         binding.swGlobalMicMute.isChecked = config.globalMicMute
+        binding.swShellInjector.isChecked = config.useShellInjector
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swBusAsCommDevice.isChecked = config.useBusAsCommunicationDevice
@@ -613,6 +627,12 @@ class MainActivity : AppCompatActivity() {
             add(getString(R.string.detail_publish, if (status.publishing) "开" else "关"))
             add(getString(R.string.detail_monitor, if (status.monitorActive) "开" else "关"))
             add(getString(R.string.detail_speaker, if (status.speakerActive) "开" else "关"))
+            add(
+                getString(
+                    R.string.detail_injector,
+                    if (status.injectorActive) "运行中（直播伴侣会听到处理后的声音）" else "未运行"
+                )
+            )
             add(
                 getString(
                     R.string.detail_vdev,
