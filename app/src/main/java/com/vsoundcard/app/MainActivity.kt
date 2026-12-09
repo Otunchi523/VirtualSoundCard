@@ -340,7 +340,8 @@ class MainActivity : AppCompatActivity() {
                     "地址=${status.virtualDeviceAddress}"
             )
             val router = CaptureRouter(audioManager, ::appendLog)
-            router.report(status.virtualDeviceId).lineSequence().forEach { appendLog(it.trimEnd()) }
+            router.report(status.virtualDeviceId, status.micActive)
+                .lineSequence().forEach { appendLog(it.trimEnd()) }
             appendLog("--- 隐藏 API 豁免（虚拟声卡能不能注册就看它）---")
             HiddenApiExemption.ensure { appendLog(it) }.detail.let { appendLog("豁免结果：$it") }
             appendLog("--- 这台手机上「把直播伴侣的麦克风换成虚拟声卡」的现实情况 ---")
