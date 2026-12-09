@@ -66,6 +66,23 @@ class ShizukuBridge(
         return launch("capture")
     }
 
+    /**
+     * Starts the **virtual microphone** helper: it registers an injector audio policy as
+     * the shell (which holds MODIFY_AUDIO_ROUTING) and plays the PCM arriving on stdin
+     * into every app that captures with VOICE_COMMUNICATION / MIC / DEFAULT.
+     *
+     * This is what lets the live companion record our processed voice instead of the
+     * phone's microphone — and it never touches the physical mic, so the two apps no
+     * longer fight over it.
+     */
+    fun startShellInjector(): ShizukuRemoteProcess? {
+        if (!isReady) {
+            log("Shizuku 未就绪，无法启动虚拟麦克风注入器")
+            return null
+        }
+        return launch("injector")
+    }
+
     /** Starts the call uplink injector; stdin accepts raw PCM. */
     fun startShellInjection(): ShizukuRemoteProcess? {
         if (!isReady) {
