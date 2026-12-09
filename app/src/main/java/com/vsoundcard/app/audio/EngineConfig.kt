@@ -53,6 +53,15 @@ data class EngineConfig(
      * 免得再被判「直播中包括无法识别的语言或文字」。
      */
     val globalMicMute: Boolean = false,
+    /**
+     * 用 Shizuku 的 shell 进程注册「虚拟麦克风」注入器。
+     *
+     * 注入器（injector）注册的是 AOSP 的 MIX_TYPE_RECORDERS 混音：凡是用
+     * VOICE_COMMUNICATION / MIC / DEFAULT 采集的 App，听到的都不是手机麦克风，
+     * 而是我们写进去的 PCM。因为它**不碰物理麦克风**，直播伴侣也不会再提示
+     * 「麦克风权限被抢占」。
+     */
+    val useShellInjector: Boolean = true,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
@@ -74,6 +83,8 @@ data class EngineSources(
     val shellSystemStream: java.io.InputStream? = null,
     /** Sink that receives the mixed stream for call uplink injection. */
     val uplinkSink: java.io.OutputStream? = null,
+    /** Sink that receives the mixed stream for the virtual microphone (shell injector). */
+    val injectorSink: java.io.OutputStream? = null,
 )
 
 /** Runtime state of the engine, broadcast to the UI. */
@@ -104,4 +115,6 @@ data class EngineStatus(
     val virtualDeviceAddress: String = "",
     /** V2 链路当前的背景音 duck 系数。 */
     val v2Duck: Float = 1f,
+    /** 虚拟麦克风注入器是否已经跑起来。 */
+    val injectorActive: Boolean = false,
 )
