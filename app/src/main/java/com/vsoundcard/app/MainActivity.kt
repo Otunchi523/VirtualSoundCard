@@ -339,6 +339,17 @@ class MainActivity : AppCompatActivity() {
                 "系统虚拟声卡=${status.virtualDeviceRegistered} id=${status.virtualDeviceId} " +
                     "地址=${status.virtualDeviceAddress}"
             )
+            // 采集设备选错是「直播里没声音」最常见的原因，先点出来。
+            if (config.micDeviceId != EngineConfig.DEVICE_AUTO) {
+                val dev = audioManager.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)
+                    .firstOrNull { it.id == config.micDeviceId }
+                if (dev != null && dev.type == android.media.AudioDeviceInfo.TYPE_REMOTE_SUBMIX) {
+                    appendLog("⚠️ 采集麦克风设备选成了 ${dev.productName}（系统回放总线，不是麦克风）→ 采到的是播放混音，人声永远是静音。请改成真正的麦克风（DCO_AL00 内置麦 / USB 麦克风）。")
+                }
+            }
+            if (status.micActive && status.micRms < 0.01f) {
+                appendLog("⚠️ 麦克风电平几乎为 0：要么麦克风被别的 App 抢了，要么采集设备选错，要么前置增益太小。")
+            }
             val router = CaptureRouter(audioManager, ::appendLog)
             router.report(status.virtualDeviceId, status.micActive)
                 .lineSequence().forEach { appendLog(it.trimEnd()) }
