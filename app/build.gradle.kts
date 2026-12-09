@@ -17,8 +17,8 @@ android {
         // 直接查不到（连私有字段都读不到）→ 注入器拿不到投影令牌 → 被服务端拒绝。
         // 另外 targetSdk ≤ 28 也不会触发 lint 的 BlockedPrivateApi（34+ 才拦）。
         targetSdk = 26
-        versionCode = 27
-        versionName = "2.2.5"
+        versionCode = 28
+        versionName = "2.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
