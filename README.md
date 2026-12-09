@@ -200,7 +200,8 @@ App 里对应「把虚拟总线设为通信设备（直播伴侣当麦克风用�
 2. `AudioMix` 的路由标志必须是 `ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER`（0x3），而且**不能**调 `setDevice(...)`：服务端 `AudioService.isPolicyRegisterAllowed()` 只给「RENDER|LOOPBACK」的混音免 `MODIFY_AUDIO_ROUTING`，少一个 RENDER 就会要签名级权限。AOSP 自己的 `AudioPlaybackCaptureConfiguration` 也正是只设 `setFormat` + `setRouteFlags(LOOP_BACK|RENDER)`。
 3. `AudioPolicy.Builder.setMediaProjection(projection)` —— AOSP 原文：*A MediaProjection that can project audio allows to register an audio policy LOOPBACK|RENDER **without the MODIFY_AUDIO_ROUTING permission***。**普通安装 + 录屏授权即可，不需要平台签名。**
 4. `AudioPolicy.createAudioTrackSource(mix)` 返回绑定该混音的 `AudioTrack`（AOSP 要求它必须来自 `MIX_TYPE_RECORDERS` 的混音），往里写 PCM 就是**顶替**所有用 VOICE_COMMUNICATION 采集的 App 的音源 —— 直播伴侣正是这一类（你日志里的 `source=7`）。
-5. `AudioManager.registerAudioPolicy(policy)` 注册后，系统设备列表里会出现新的输入型 REMOTE_SUBMIX。
+5. 投影令牌用**三路兜底**挂上去：① 按签名 `setMediaProjection(MediaProjection)`；② 按**名字**找（不同 ROM 的参数类型可能是 `IMediaProjection`）并自适应传参；③ 直接挂到 `AudioPolicyConfig` 上（服务端认的是 config 里的令牌）。
+6. `AudioManager.registerAudioPolicy(policy)` 注册后，系统设备列表里会出现新的输入型 REMOTE_SUBMIX —— **必须是新出现的那个**：系统本来还有一个（MediaProjection 回放采集用的，地址形如 `ap:xxx:mixp:0`），拿它冒充会得出「已注册」的错误结论。
 6. 注入是**开录时生效**的：必须先让本 App 注册好，再让直播伴侣开播。
 
 > ⚠️ **v2.2.1 修掉的历史 bug**：从 v1.x 起，规则/混音/策略三处的 `build()` 都调错了类 ——
@@ -223,9 +224,14 @@ App 里对应「把虚拟总线设为通信设备（直播伴侣当麦克风用�
 | `AudioManager.setCommunicationDevice()` | 公开 API（API 31+），影响走通信模式的 App |
 | `AudioManager.setPreferredDevicesForCapturePreset()` | 隐藏 API（@SystemApi），更彻底：所有用该采集预设的 App 都改道 |
 
-> **targetSdk 刻意用 33**：`setMediaProjection` / `setPreferredDevicesForCapturePreset`
-> 这两个注册虚拟声卡必需的非 SDK 接口，在 targetSdk 34+ 会被列入禁止反射名单
-> （lint `BlockedPrivateApi`）。参考实现 `VirtualSoundCard-1.1.27-mate50` 同样是 33。
+> **targetSdk 刻意用 28**：ART 对 targetSdk ≤ 28 的应用使用「kDefault」隐藏 API 策略，
+> 这时 `max-target-*` 类的接口（如 `AudioPolicy.Builder.setMediaProjection`）**不会被拦**；
+> targetSdk 29+ 切到严格策略后，真机实测这个方法反射查找直接抛
+> `NoSuchMethodException: android.media.audiopolicy.AudioPolicy$Builder.setMediaProjection`，
+> 于是策略拿不到投影令牌 → 服务端按 `AudioService.isPolicyRegisterAllowed()` 要求
+> `MODIFY_AUDIO_ROUTING` → 普通安装被拒，注入器注册不上。
+> 代价：lint 的 `ExpiredTargetSdkVersion` 需要豁免（已在 `build.gradle.kts` 里 disable），
+> 且上架 Google Play 需要按其要求提升 targetSdk —— 侧载自用没影响。
 
 ## 链路体检
 
@@ -277,6 +283,8 @@ App 里为此加了三个工具：
 
 ## 已知限制
 
+- **手机上麦克风同一时刻只能给一个 App**。本 App 开着「采集麦克风」时，抖音直播伴侣会提示「麦克风权限被抢占 / 音频无声音输出」，它拿到的是静音。**注入器生效后伴侣改从虚拟声卡取音，就不再需要麦克风**，这条冲突自动消失；注入器不生效时，只能走 USB 声卡硬件内放那条路（并且本 App 要放开麦克风）。
+- 「全局静音麦克风」是**系统级**开关，开了之后本 App 自己也只能采到静音 —— 直播前记得关掉。
 - 部分 App（DRM 视频、Spotify 等）声明了 `android:allowAudioPlaybackCapture="false"`，无法被内录 —— 这是系统的隐私设计。
 - 通话音频（`USAGE_VOICE_COMMUNICATION`）被 `AudioPlaybackCapture` 明确排除。
 - 变声使用实时 WSOLA，音高与时长准确，但相比 PSOLA 仍会有轻微金属感。
