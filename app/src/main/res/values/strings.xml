@@ -58,10 +58,10 @@
     <string name="opt_publish_bus">发布到虚拟总线 REMOTE_SUBMIX</string>
     <string name="opt_publish_media">发布时用 USAGE_MEDIA（进内录混音，输入型声卡里才有声音）</string>
     <string name="dialog_shizuku_needed_title">虚拟麦克风需要 Shizuku</string>
-    <string name="dialog_shizuku_needed_message">直播场景要用「虚拟麦克风注入器」把处理后的声音顶替直播伴侣的麦克风，这一步靠 Shizuku 的 shell 权限完成。\n\nShizuku 服务现在没有运行：\n1. 打开 Shizuku，按它的提示用「无线调试」启动服务（手机重启后要重来一次）；\n2. 回到这里点「请求 Shizuku 授权」；\n3. 回到本页重新启动虚拟声卡。\n\n不启动也能继续，但直播伴侣会继续用系统麦克风，房间里的声音会直接进直播间。</string>
+    <string name="dialog_shizuku_needed_message">直播场景要用「虚拟麦克风注入器」把处理后的声音顶替直播伴侣的麦克风，这一步靠 Shizuku 的 shell 权限完成。\n\nShizuku 服务现在没有运行，二选一：\n\n【A】启动 Shizuku（推荐，一次搞定）\n• 设置 → 系统和更新 → 开发人员选项 → 打开「无线调试」→ 用手机上的 Shizuku 按提示配对启动；\n• 没有无线调试：用数据线连电脑，在电脑终端执行本 App「复制无线调试启动命令」里那条命令；\n• 回到本 App 点「请求 Shizuku 授权」，再重新启动虚拟声卡。\n\n【B】你有 USB 声卡？直接关掉上面的「用 Shizuku 虚拟麦克风」开关\n• 本 App「采集麦克风设备」选 USB 声卡、「监听设备」选该声卡的输出（内放/MONITOR）；\n• 直播伴侣里也要选同一个 USB 麦克风，这样它采到的是你声卡的输入。\n\n不启动也能继续，但直播伴侣会继续用系统麦克风，房间里的声音会直接进直播间。</string>
     <string name="action_continue_anyway">仍然继续</string>
     <string name="error_shizuku_open">无法打开 Shizuku，请手动启动它</string>
-    <string name="opt_shell_injector">用 Shizuku 虚拟麦克风（注入器，免 root 的正路）</string>
+    <string name="opt_shell_injector">用 Shizuku 虚拟麦克风（注入器）。关掉＝改用 USB 声卡硬件内放 / 扬声器外放，不再需要 Shizuku</string>
     <string name="detail_injector">虚拟麦克风注入器：%1$s</string>
     <string name="opt_global_mic_mute">全局静音麦克风（掐掉房间原声，防被判违规）</string>
     <string name="opt_monitor">监听输出（扬声器 / 耳机 / 蓝牙）</string>
