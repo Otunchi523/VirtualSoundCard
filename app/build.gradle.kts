@@ -16,8 +16,8 @@ android {
         // 反射查找直接抛 NoSuchMethodException（真机日志实测）。
         // 另外 targetSdk ≤ 28 也不会触发 lint 的 BlockedPrivateApi（34+ 才拦）。
         targetSdk = 28
-        versionCode = 24
-        versionName = "2.2.2"
+        versionCode = 25
+        versionName = "2.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
