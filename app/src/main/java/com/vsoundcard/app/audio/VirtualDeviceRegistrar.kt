@@ -150,10 +150,11 @@ class VirtualDeviceRegistrar(
             return fail("failed to build the recorders audio policy")
         }
         policies += recordersPolicy
-        log(
-            "recorders mix (CAPTURE_PRESET=VOICE_COMMUNICATION, injector) registration: " +
-                registerPolicy(recordersPolicy, projection)
-        )
+        val recordersReg = registerPolicy(recordersPolicy, projection)
+        log("recorders mix (CAPTURE_PRESET=VOICE_COMMUNICATION, injector) registration: ${recordersReg.note}")
+        if (!recordersReg.ok) {
+            return fail("注入器（recorders 混音）注册失败：${recordersReg.note}")
+        }
 
         // 2) players mix (USAGE_MEDIA)：可选，只用来把 submix 录下来做载波自检。
         //    它失败不影响注入器，所以不能在这里就返回失败。
@@ -165,23 +166,26 @@ class VirtualDeviceRegistrar(
             playersMix = buildMix(players, sampleRate) ?: return@runCatching
             playersPolicy = buildPolicy(playersMix!!, projection) ?: return@runCatching
             policies += playersPolicy!!
-            log("players mix (USAGE_MEDIA) registration: ${registerPolicy(playersPolicy!!, projection)}")
+            val reg = registerPolicy(playersPolicy!!, projection)
+            log("players mix (USAGE_MEDIA) registration: ${reg.note}")
         }.onFailure { log("players mix (optional) failed: ${describe(it)}") }
 
-        // Find the input-type REMOTE_SUBMIX that just appeared.
+        // 只认「注册之后新出现的」输入型 REMOTE_SUBMIX。
+        // 系统本来就有一个（MediaProjection 回放采集用的那个，地址形如 ap:xxx:mixp:0），
+        // 拿它冒充我们注册的会得出「已注册」的错误结论。
         val after = inputSubmixIds()
         val created = after - before
         val device = created.firstOrNull()?.let { id ->
             runCatching {
                 audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id == id }
             }.getOrNull()
-        } ?: runCatching {
-            audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
-        }.getOrNull()
+        }
 
         if (device == null) {
-            return fail("registration did not throw, but no input-type REMOTE_SUBMIX showed up in the device list")
+            return fail(
+                "注册没有报错，但系统设备列表里没有出现新的输入型 REMOTE_SUBMIX" +
+                    "（现有的 id=${before.joinToString(",")} 是 MediaProjection 自己的回放采集设备）"
+            )
         }
 
         // 注入轨来自 recorders 混音（AOSP：AudioTrack 只能注入 MIX_TYPE_RECORDERS 的混音），
@@ -323,19 +327,92 @@ class VirtualDeviceRegistrar(
         }
 
         // The projection token is the only way to skip MODIFY_AUDIO_ROUTING.
-        var projectionAttached = false
-        runCatching {
-            builderClass.getDeclaredMethod("setMediaProjection", MediaProjection::class.java)
-                .invoke(builder, projection)
-            projectionAttached = true
-        }.onFailure {
-            log("cannot attach the projection token: ${describe(it)}; the system will likely reject us for missing MODIFY_AUDIO_ROUTING")
-        }
+        val projectionAttached = attachProjection(builder, projection)
         log(if (projectionAttached) "policy carries the projection token" else "policy has no projection token")
 
         // build() 同样在 Builder 上，AudioPolicy 本身没有 build()。
         builderClass.getDeclaredMethod("build").invoke(builder)
     }.onFailure { log("policy failure: ${describe(it)}") }.getOrNull()
+
+    /**
+     * Attaches the MediaProjection token to the policy.
+     *
+     * AOSP's signature is `setMediaProjection(MediaProjection)`, but:
+     * - the parameter type differs between ROMs (some take `IMediaProjection`),
+     * - on some ROMs the exact lookup by signature throws NoSuchMethodException
+     *   (ART blocks the lookup for hidden APIs on strict target SDKs).
+     *
+     * So: look the method up **by name**, then adapt the argument to whatever
+     * parameter type it actually declares. If that still fails, try attaching the
+     * token to the AudioPolicyConfig afterwards.
+     */
+    private fun attachProjection(builder: Any, projection: MediaProjection): Boolean {
+        val builderClass = builder.javaClass
+
+        val method = runCatching {
+            builderClass.getDeclaredMethod("setMediaProjection", MediaProjection::class.java)
+        }.getOrNull() ?: runCatching {
+            builderClass.declaredMethods.firstOrNull { it.name == "setMediaProjection" }
+        }.getOrNull()
+
+        if (method == null) {
+            log("AudioPolicy\$Builder has no setMediaProjection on this ROM (reflection lookup blocked?)")
+            return false
+        }
+
+        val paramType = method.parameterTypes.firstOrNull()
+        val argument: Any? = when {
+            paramType == null -> null
+            paramType.isInstance(projection) -> projection
+            else -> runCatching {
+                projection.javaClass.getDeclaredMethod("getProjection").invoke(projection)
+            }.getOrNull()
+        }
+        if (argument == null) {
+            log("cannot build the argument for setMediaProjection (parameter type: ${paramType?.name})")
+            return false
+        }
+
+        return runCatching {
+            method.isAccessible = true
+            method.invoke(builder, argument)
+            true
+        }.getOrElse {
+            log("setMediaProjection invocation failed: ${describe(it)}")
+            false
+        }
+    }
+
+    /**
+     * Fallback: attach the token to the AudioPolicyConfig after build().
+     *
+     * `AudioPolicyConfig` carries the projection to the server, so if the Builder
+     * method is unreachable this is the second door in.
+     */
+    private fun attachProjectionToConfig(policyObj: Any, projection: MediaProjection): Boolean {
+        val config = runCatching {
+            policyObj.javaClass.getDeclaredMethod("getConfig").invoke(policyObj)
+        }.getOrNull() ?: return false
+        val token = runCatching {
+            projection.javaClass.getDeclaredMethod("getProjection").invoke(projection)
+        }.getOrNull() ?: return false
+        return runCatching {
+            val method = config.javaClass.declaredMethods.firstOrNull {
+                it.name == "setMediaProjection" && it.parameterTypes.size == 1 &&
+                    it.parameterTypes[0].isInstance(token)
+            }
+            if (method == null) {
+                log("AudioPolicyConfig has no usable setMediaProjection on this ROM")
+                return false
+            }
+            method.isAccessible = true
+            method.invoke(config, token)
+            true
+        }.getOrElse {
+            log("AudioPolicyConfig.setMediaProjection failed: ${describe(it)}")
+            false
+        }
+    }
 
     /**
      * Registers the policy.
@@ -345,8 +422,14 @@ class VirtualDeviceRegistrar(
      * server ourselves (what the reference implementation does; on some ROMs it gets
      * further than route A).
      */
-    private fun registerPolicy(policyObj: Any, projection: MediaProjection): String {
+    private fun registerPolicy(policyObj: Any, projection: MediaProjection): Registration {
         val notes = mutableListOf<String>()
+
+        // 兜底：如果 Builder 上的 setMediaProjection 取不到，就把令牌直接挂到
+        // AudioPolicyConfig 上（服务端认的是 config 里的令牌）。
+        if (attachProjectionToConfig(policyObj, projection)) {
+            notes += "投影令牌已挂到 AudioPolicyConfig"
+        }
 
         val viaManager = runCatching {
             val method = AudioManager::class.java
@@ -361,18 +444,23 @@ class VirtualDeviceRegistrar(
                 done = true
                 notes += "AudioManager.registerAudioPolicy=$id"
             } else {
-                notes += "AudioManager.registerAudioPolicy 失败（-1）"
+                notes += "AudioManager.registerAudioPolicy 失败（-1：多半是缺 MODIFY_AUDIO_ROUTING，投影令牌没挂上）"
             }
         }.onFailure { notes += "AudioManager.registerAudioPolicy 异常：${describe(it)}" }
 
         // 路线 A 失败才走路线 B：同一条策略不能注册两次
         // （服务端会回 "Cannot re-register policy"）。
         if (!done) {
-            notes += "IAudioService.registerAudioPolicy=${registerViaAudioService(policyObj, projection)}"
+            val viaService = registerViaAudioService(policyObj, projection)
+            notes += "IAudioService.registerAudioPolicy=$viaService"
+            done = viaService != "failed" && !viaService.startsWith("null")
         }
 
-        return notes.joinToString(", ")
+        return Registration(notes.joinToString(", "), done)
     }
+
+    /** 注册结果：日志 + 是否真的成功。 */
+    private data class Registration(val note: String, val ok: Boolean)
 
     /**
      * Route B: talk to IAudioService directly and pass the projection token to the server.
@@ -397,7 +485,10 @@ class VirtualDeviceRegistrar(
         val result = register.invoke(service, config, cb, hasFocus, isFocus, isTest, isVolume, iProjection)
         // The return type differs between Android versions (int / String), report it verbatim.
         result?.toString() ?: "null"
-    }.onFailure { "IAudioService failed: ${describe(it)}" }.getOrDefault("failed")
+    }.fold(
+        onSuccess = { it },
+        onFailure = { "IAudioService 失败：${describe(it)}" }
+    )
 
     /** Grabs the IAudioService proxy. */
     private fun audioService(): Any? = runCatching {
