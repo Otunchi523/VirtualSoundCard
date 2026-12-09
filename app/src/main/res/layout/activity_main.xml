@@ -89,6 +89,13 @@
             android:text="@string/opt_publish_media" />
 
         <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swShellInjector"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="@string/opt_shell_injector" />
+
+        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/swGlobalMicMute"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
