@@ -28,6 +28,7 @@ object Prefs {
     private const val KEY_MIC_PRE_GAIN = "mic_pre_gain"
     private const val KEY_PUBLISH_MEDIA = "publish_media"
     private const val KEY_GLOBAL_MIC_MUTE = "global_mic_mute"
+    private const val KEY_SHELL_INJECTOR = "shell_injector"
 
     private const val KEY_V2_HP = "v2_highpass"
     private const val KEY_V2_VOICE_GAIN = "v2_voice_gain"
@@ -69,6 +70,7 @@ object Prefs {
             micPreGainDb = prefs.getFloat(KEY_MIC_PRE_GAIN, 0f),
             publishAsMediaUsage = prefs.getBoolean(KEY_PUBLISH_MEDIA, false),
             globalMicMute = prefs.getBoolean(KEY_GLOBAL_MIC_MUTE, false),
+            useShellInjector = prefs.getBoolean(KEY_SHELL_INJECTOR, true),
         )
     }
 
@@ -93,6 +95,7 @@ object Prefs {
             .putFloat(KEY_MIC_PRE_GAIN, config.micPreGainDb)
             .putBoolean(KEY_PUBLISH_MEDIA, config.publishAsMediaUsage)
             .putBoolean(KEY_GLOBAL_MIC_MUTE, config.globalMicMute)
+            .putBoolean(KEY_SHELL_INJECTOR, config.useShellInjector)
             .apply()
     }
 
