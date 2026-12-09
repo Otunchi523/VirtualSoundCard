@@ -64,6 +64,7 @@ class CaptureService : Service() {
     private var config: EngineConfig = EngineConfig()
     private var shellCapture: ShizukuRemoteProcess? = null
     private var shellInjection: ShizukuRemoteProcess? = null
+    private var shellInjector: ShizukuRemoteProcess? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -154,8 +155,9 @@ class CaptureService : Service() {
         runCatching { token.registerCallback(projectionCallback, mainHandler) }
         started = true
         engine.updateV2Params(Prefs.readV2(this))
-        engine.start(buildSources(token))
         registerVirtualDevice(token)
+        startShellInjector()
+        engine.start(buildSources(token))
         updateNotification(getString(R.string.status_running))
         publishStatus()
     }
@@ -245,11 +247,49 @@ class CaptureService : Service() {
             }
         }
 
+        val injectorSink: OutputStream? = shellInjector?.outputStream
         return EngineSources(
             projection = token,
             shellSystemStream = shellStream,
-            uplinkSink = sink
+            uplinkSink = sink,
+            injectorSink = injectorSink
         )
+    }
+
+    /**
+     * 启动 shell 注入器（虚拟麦克风）。
+     *
+     * 注入器在 shell 进程里注册 AOSP 的 injector 混音：所有用
+     * VOICE_COMMUNICATION / MIC / DEFAULT 采集的 App 采到的都是我们写进去的 PCM，
+     * 物理麦克风根本不被占用 —— 于是「麦克风权限被抢占」和「房间原声进直播」
+     * 这两个问题一起消失。
+     */
+    private fun startShellInjector() {
+        if (!EngineConfig.isLiveScenario(config.scenario)) return
+        if (!config.useShellInjector) {
+            appendLog("虚拟麦克风注入器：按设置跳过")
+            return
+        }
+        if (!shizuku.isReady) {
+            appendLog("虚拟麦克风注入器未启动：Shizuku 没就绪（${shizuku.stateLabel()}）")
+            return
+        }
+        val process = shizuku.startShellInjector()
+        if (process == null) {
+            appendLog("虚拟麦克风注入器启动失败")
+            return
+        }
+        shellInjector = process
+        engine.setInjectorActive(true)
+        appendLog("虚拟麦克风注入器已启动：直播伴侣等 VOICE_COMMUNICATION 采集者会听到我们处理后的声音")
+        // shell 进程把状态写在 stderr，把它转进我们的日志，方便定位。
+        Thread({
+            runCatching {
+                process.errorStream.bufferedReader().forEachLine { line ->
+                    if (line.isNotBlank()) appendLog("[shell 注入器] $line")
+                }
+            }
+        }, "vsc-injector-log").apply { isDaemon = true }.start()
     }
 
     private fun stopEverything() {
@@ -266,6 +306,9 @@ class CaptureService : Service() {
         shellCapture = null
         runCatching { shellInjection?.destroy() }
         shellInjection = null
+        runCatching { shellInjector?.destroy() }
+        shellInjector = null
+        engine.setInjectorActive(false)
         projection?.let { runCatching { it.unregisterCallback(projectionCallback) } }
         projection = null
         publishStatus()
