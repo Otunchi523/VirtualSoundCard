@@ -192,7 +192,7 @@ class CaptureService : Service() {
         } else {
             appendLog("没有可用的输入型 REMOTE_SUBMIX，暂时无法把直播伴侣的采集重定向过来")
         }
-        appendLog(router.report(result.deviceId))
+        appendLog(router.report(result.deviceId, engine.status.micActive))
     }
 
     /**
