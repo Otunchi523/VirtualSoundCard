@@ -57,6 +57,8 @@
     <string name="opt_capture_mic">采集麦克风</string>
     <string name="opt_publish_bus">发布到虚拟总线 REMOTE_SUBMIX</string>
     <string name="opt_publish_media">发布时用 USAGE_MEDIA（进内录混音，输入型声卡里才有声音）</string>
+    <string name="opt_shell_injector">用 Shizuku 虚拟麦克风（注入器，免 root 的正路）</string>
+    <string name="detail_injector">虚拟麦克风注入器：%1$s</string>
     <string name="opt_global_mic_mute">全局静音麦克风（掐掉房间原声，防被判违规）</string>
     <string name="opt_monitor">监听输出（扬声器 / 耳机 / 蓝牙）</string>
     <string name="opt_pitch">麦克风变声</string>
