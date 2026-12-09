@@ -10,14 +10,15 @@ android {
     defaultConfig {
         applicationId = "com.vsoundcard.app"
         minSdk = 29
-        // 刻意用 28：ART 对 targetSdk ≤ 28 的应用用「kDefault」隐藏 API 策略，
-        // 这时 max-target-* 类的接口（如 `AudioPolicy.Builder.setMediaProjection`）
-        // **不会被拦**；targetSdk 29+ 切到严格策略后，恰恰是这个方法在部分 ROM 上
-        // 反射查找直接抛 NoSuchMethodException（真机日志实测）。
+        // 刻意用 26：ART 对 targetSdk ≤ 28 的应用用「kDefault」隐藏 API 策略，
+        // max-target-* 类的内部接口（AudioPolicy.Builder.setMediaProjection、
+        // AudioPolicy.getConfig、MediaProjection.getProjection …）**不会被拦**；
+        // targetSdk 29+ 切到严格策略后，这台 ROM 上它们在 getDeclaredMethod 里
+        // 直接查不到（连私有字段都读不到）→ 注入器拿不到投影令牌 → 被服务端拒绝。
         // 另外 targetSdk ≤ 28 也不会触发 lint 的 BlockedPrivateApi（34+ 才拦）。
-        targetSdk = 28
-        versionCode = 26
-        versionName = "2.2.4"
+        targetSdk = 26
+        versionCode = 27
+        versionName = "2.2.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -33,10 +34,16 @@ android {
     }
 
     lint {
-        // targetSdk 28 是刻意的：为了拿到 ART 的宽松隐藏 API 策略
+        // targetSdk 26 是刻意的：为了拿到 ART 的宽松隐藏 API 策略
         // （max-target-* 接口不再被拦），这是注册虚拟声卡的关键。
         // 侧载自用没问题；上架 Google Play 需要按其要求提升 targetSdk。
         disable += "ExpiredTargetSdkVersion"
+        // 本项目按设计就要用 android.media.audiopolicy.* 这些内部 API，
+        // 所以把对应的 lint 检查关掉（运行时能不能用由 ART 决定，日志会写清楚）。
+        disable += "PrivateApi"
+        disable += "BlockedPrivateApi"
+        disable += "DiscouragedPrivateApi"
+        disable += "SoonBlockedPrivateApi"
     }
 
     compileOptions {
