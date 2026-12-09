@@ -39,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private var config = EngineConfig()
     private var status = EngineStatus()
     private val logs = ArrayDeque<String>()
+    /** Shizuku 提醒本次会话只弹一次（用户点「仍然继续」后不再打扰）。 */
+    private var shizukuHintShown = false
     private var updatingUi = false
     private var monitorDevices: List<AudioDeviceInfo> = emptyList()
     private var micDevices: List<AudioDeviceInfo> = emptyList()
@@ -473,7 +475,10 @@ class MainActivity : AppCompatActivity() {
     private fun launchProjection() {
         // 直播场景的虚拟麦克风靠 Shizuku 注入器；服务没跑起来的话必须先提示，
         // 否则用户会一直看到「直播间没声音」却不知道差在哪一步。
-        if (EngineConfig.isLiveScenario(config.scenario) && config.useShellInjector && !shizuku.isReady) {
+        if (EngineConfig.isLiveScenario(config.scenario) && config.useShellInjector &&
+            !shizuku.isReady && !shizukuHintShown
+        ) {
+            shizukuHintShown = true
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle(R.string.dialog_shizuku_needed_title)
                 .setMessage(R.string.dialog_shizuku_needed_message)
