@@ -191,7 +191,7 @@ class CaptureRouter(
      * 说明直播伴侣还在用系统麦克风 —— 那它听到的就是房间原声（也正是被封禁的原因）。
      */
     @SuppressLint("MissingPermission")
-    fun report(submixDeviceId: Int): String {
+    fun report(submixDeviceId: Int, weHoldMic: Boolean = false): String {
         val builder = StringBuilder()
 
         builder.append("【虚拟声卡（输入型 REMOTE_SUBMIX）】")
