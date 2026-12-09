@@ -116,6 +116,9 @@ class VirtualDeviceRegistrar(
             log("没有隐藏 API 豁免也不一定失败：audiopolicy 属于灰名单，正常反射调用即可")
         }
 
+        // 先把「这台 ROM 上哪些成员还能反射到」打印出来，避免再盲猜。
+        HiddenApiProbe.dump(log)
+
         // ── 1) 注入器混音（最关键的一条）
         val before = inputSubmixIds()
         val recorders = buildRule(RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, CAPTURE_PRESET_VOICE_COMMUNICATION)
@@ -339,8 +342,10 @@ class VirtualDeviceRegistrar(
     private fun registerPolicy(policyObj: Any, mixObj: Any, projection: MediaProjection): Registration {
         val notes = mutableListOf<String>()
 
-        val config = readField(policyObj, "mConfig") ?: newPolicyConfig(mixObj)
-        val cb = readField(policyObj, "mPolicyCb")
+        val config = readField(policyObj, "mConfig")
+            ?: invokeMethod(policyObj, "getConfig")
+            ?: newPolicyConfig(mixObj)
+        val cb = readField(policyObj, "mPolicyCb") ?: invokeMethod(policyObj, "cb")
         val token = projectionToken(projection)
         notes += "config=${if (config != null) "有了" else "没有"} 回调=${if (cb != null) "有了" else "没有"} 令牌=${if (token != null) "有了" else "没有"}"
 
@@ -485,20 +490,44 @@ class VirtualDeviceRegistrar(
         readField(projection, "mProjection")?.let { return it }
         val method = runCatching {
             projection.javaClass.getDeclaredMethod("getProjection")
-        }.getOrNull() ?: projection.javaClass.declaredMethods.firstOrNull { it.name == "getProjection" }
+        }.getOrElse {
+            log("MediaProjection.getProjection 查找失败：${describe(it)}")
+            null
+        } ?: projection.javaClass.declaredMethods.firstOrNull { it.name == "getProjection" }
         return runCatching {
             method?.isAccessible = true
             method?.invoke(projection)
-        }.getOrNull()
+        }.onFailure { log("调用 MediaProjection.getProjection 失败：${describe(it)}") }
+            .getOrNull()
     }
 
     /** Reads a private field (the hidden-API rules bite much less often on fields). */
     private fun readField(target: Any, name: String): Any? {
-        val field = findField(target, name) ?: return null
+        val field = findField(target, name)
+        if (field == null) {
+            log("字段 ${target.javaClass.simpleName}.$name 在 declaredFields 里查不到")
+            return null
+        }
         return runCatching {
             field.isAccessible = true
             field.get(target)
-        }.getOrNull()
+        }.onFailure { log("读字段 ${target.javaClass.simpleName}.$name 失败：${describe(it)}") }
+            .getOrNull()
+    }
+
+    /** Calls a no-argument method by name, logging the original exception. */
+    private fun invokeMethod(target: Any, name: String): Any? {
+        val method = runCatching { target.javaClass.getDeclaredMethod(name) }.getOrElse {
+            log("方法 ${target.javaClass.simpleName}.$name 查找失败：${describe(it)}")
+            null
+        } ?: runCatching {
+            target.javaClass.declaredMethods.firstOrNull { it.name == name && it.parameterTypes.isEmpty() }
+        }.getOrNull() ?: return null
+        return runCatching {
+            method.isAccessible = true
+            method.invoke(target)
+        }.onFailure { log("调用 ${target.javaClass.simpleName}.$name 失败：${describe(it)}") }
+            .getOrNull()
     }
 
     /** Writes a private field (used to hand the projection token to AudioManager). */
