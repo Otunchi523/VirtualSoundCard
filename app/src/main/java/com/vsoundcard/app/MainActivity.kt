@@ -471,6 +471,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchProjection() {
+        // 直播场景的虚拟麦克风靠 Shizuku 注入器；服务没跑起来的话必须先提示，
+        // 否则用户会一直看到「直播间没声音」却不知道差在哪一步。
+        if (EngineConfig.isLiveScenario(config.scenario) && config.useShellInjector && !shizuku.isReady) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_shizuku_needed_title)
+                .setMessage(R.string.dialog_shizuku_needed_message)
+                .setPositiveButton(R.string.action_open_shizuku) { _, _ ->
+                    if (!ShizukuInstaller.openManager(this)) {
+                        toast(getString(R.string.error_shizuku_open))
+                    }
+                }
+                .setNegativeButton(R.string.action_continue_anyway, null)
+                .show()
+            return
+        }
         startActivity(Intent(this, ProjectionActivity::class.java))
     }
 
@@ -630,7 +645,13 @@ class MainActivity : AppCompatActivity() {
             add(
                 getString(
                     R.string.detail_injector,
-                    if (status.injectorActive) "运行中（直播伴侣会听到处理后的声音）" else "未运行"
+                    if (status.injectorActive) {
+                        "运行中（直播伴侣会听到处理后的声音）"
+                    } else if (EngineConfig.isLiveScenario(config.scenario) && config.useShellInjector) {
+                        "未运行 —— ${shizuku.stateLabel()}；不启动 Shizuku 虚拟麦克风就用不了"
+                    } else {
+                        "未运行"
+                    }
                 )
             )
             add(
@@ -677,6 +698,9 @@ class MainActivity : AppCompatActivity() {
         val installed = ShizukuInstaller.isInstalled(this)
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         binding.tvShizuku.text = shizuku.stateLabel()
+        binding.tvShizuku.setOnClickListener {
+            if (!ShizukuInstaller.openManager(this)) toast(getString(R.string.error_shizuku_open))
+        }
         // 只有「服务在跑但还没授权」时才需要点授权；服务没起要先用无线调试启动它。
         binding.btnShizukuPermission.visibility =
             if (installed && binderAlive && !ready) android.view.View.VISIBLE else android.view.View.GONE
