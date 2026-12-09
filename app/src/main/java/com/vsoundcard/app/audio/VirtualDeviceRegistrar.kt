@@ -424,39 +424,38 @@ class VirtualDeviceRegistrar(
      */
     private fun registerPolicy(policyObj: Any, projection: MediaProjection): Registration {
         val notes = mutableListOf<String>()
-
-        // 兜底：如果 Builder 上的 setMediaProjection 取不到，就把令牌直接挂到
-        // AudioPolicyConfig 上（服务端认的是 config 里的令牌）。
-        if (attachProjectionToConfig(policyObj, projection)) {
-            notes += "投影令牌已挂到 AudioPolicyConfig"
-        }
-
-        val viaManager = runCatching {
-            val method = AudioManager::class.java
-                .getDeclaredMethod("registerAudioPolicy", policyObj.javaClass)
-            method.isAccessible = true
-            // AudioManager.registerAudioPolicy 返回 int：0 = 成功，-1 = 失败
-            (method.invoke(audioManager, policyObj) as? Int) ?: -1
-        }
         var done = false
-        viaManager.onSuccess { id ->
-            if (id >= 0) {
-                done = true
-                notes += "AudioManager.registerAudioPolicy=$id"
-            } else {
-                notes += "AudioManager.registerAudioPolicy 失败（-1：多半是缺 MODIFY_AUDIO_ROUTING，投影令牌没挂上）"
-            }
-        }.onFailure { notes += "AudioManager.registerAudioPolicy 异常：${describe(it)}" }
 
-        // 路线 A 失败才走路线 B：同一条策略不能注册两次
-        // （服务端会回 "Cannot re-register policy"）。
+        // 路线 B 优先：直连 IAudioService，自己把投影令牌递给服务端。
+        // 它不依赖 AudioPolicy.Builder.setMediaProjection（那方法在这台 ROM 上反射不到），
+        // 所以这是唯一还能注册成功的路。
+        val viaService = registerViaAudioService(policyObj, projection)
+        notes += "路线B(IAudioService)：${viaService.note}"
+        done = viaService.ok
+
+        // 路线 B 不行再试路线 A（AudioManager 自己带回调，但要求 Builder 上挂了投影令牌）。
         if (!done) {
-            val viaService = registerViaAudioService(policyObj, projection)
-            notes += "IAudioService.registerAudioPolicy=$viaService"
-            done = viaService != "failed" && !viaService.startsWith("null")
+            if (attachProjectionToConfig(policyObj, projection)) {
+                notes += "投影令牌已挂到 AudioPolicyConfig"
+            }
+            val viaManager = runCatching {
+                val method = AudioManager::class.java
+                    .getDeclaredMethod("registerAudioPolicy", policyObj.javaClass)
+                method.isAccessible = true
+                // AudioManager.registerAudioPolicy 返回 int：0 = 成功，-1 = 失败
+                (method.invoke(audioManager, policyObj) as? Int) ?: -1
+            }
+            viaManager.onSuccess { id ->
+                if (id >= 0) {
+                    done = true
+                    notes += "路线A(AudioManager)=$id"
+                } else {
+                    notes += "路线A(AudioManager) 失败（-1：多半是缺 MODIFY_AUDIO_ROUTING）"
+                }
+            }.onFailure { notes += "路线A 异常：${describe(it)}" }
         }
 
-        return Registration(notes.joinToString(", "), done)
+        return Registration(notes.joinToString(" | "), done)
     }
 
     /** 注册结果：日志 + 是否真的成功。 */
@@ -468,27 +467,106 @@ class VirtualDeviceRegistrar(
      * `IAudioService.registerAudioPolicy(AudioPolicyConfig, IAudioPolicyCallback,
      *  boolean hasFocus, boolean isFocus, boolean isTest, boolean isVolume, IProjection)`
      */
-    private fun registerViaAudioService(policyObj: Any, projection: MediaProjection): String = runCatching {
-        val service = audioService() ?: return@runCatching "no audio service"
-        val config = policyObj.javaClass.getDeclaredMethod("getConfig").invoke(policyObj)
-        val cb = policyObj.javaClass.getDeclaredMethod("cb").invoke(policyObj)
-        val hasFocus = policyObj.javaClass.getDeclaredMethod("hasFocusListener").invoke(policyObj)
-        val isFocus = policyObj.javaClass.getDeclaredMethod("isFocusPolicy").invoke(policyObj)
-        val isTest = policyObj.javaClass.getDeclaredMethod("isTestFocusPolicy").invoke(policyObj)
-        val isVolume = policyObj.javaClass.getDeclaredMethod("isVolumeController").invoke(policyObj)
-        val iProjection = projection.javaClass.getDeclaredMethod("getProjection").invoke(projection)
+    private fun registerViaAudioService(policyObj: Any, projection: MediaProjection): ServiceResult {
+        val notes = mutableListOf<String>()
+        try {
+            val service = audioService() ?: return ServiceResult("拿不到 audio 服务", false)
+            notes += "IAudioService 已连接"
 
-        val register = service.javaClass.methods.firstOrNull {
-            it.name == "registerAudioPolicy" && it.parameterTypes.size == 7
-        } ?: throw IllegalStateException("IAudioService has no 7 argument registerAudioPolicy")
+            val config = invoke(policyObj, "getConfig")
+                ?: return ServiceResult("取不到 AudioPolicyConfig（${notes.joinToString("，")}）", false)
+            val cb = invoke(policyObj, "cb")
+                ?: return ServiceResult("取不到 IAudioPolicyCallback（${notes.joinToString("，")}）", false)
+            val hasFocus = invoke(policyObj, "hasFocusListener") as? Boolean ?: false
+            val isFocus = invoke(policyObj, "isFocusPolicy") as? Boolean ?: false
+            val isTest = invoke(policyObj, "isTestFocusPolicy") as? Boolean ?: false
+            val isVolume = invoke(policyObj, "isVolumeController") as? Boolean ?: false
 
-        val result = register.invoke(service, config, cb, hasFocus, isFocus, isTest, isVolume, iProjection)
-        // The return type differs between Android versions (int / String), report it verbatim.
-        result?.toString() ?: "null"
-    }.fold(
-        onSuccess = { it },
-        onFailure = { "IAudioService 失败：${describe(it)}" }
-    )
+            // 关键：令牌**直接递给服务端**。服务端 AudioService.registerAudioPolicy(...
+            // IProjection projection) 只看这个参数，跟 AudioPolicy.Builder 上有没有
+            // setMediaProjection 无关 —— 那个方法在这台 ROM 上反射不到也没关系。
+            val token = projectionToken(projection)
+                ?: return ServiceResult("取不到 IMediaProjection 令牌（${notes.joinToString("，")}）", false)
+            notes += "投影令牌已取到"
+
+            val register = service.javaClass.methods.firstOrNull {
+                it.name == "registerAudioPolicy" && it.parameterTypes.size == 7
+            } ?: return ServiceResult("IAudioService 没有 7 参 registerAudioPolicy（${notes.joinToString("，")}）", false)
+
+            val result = register.invoke(service, config, cb, hasFocus, isFocus, isTest, isVolume, token)
+            val regId = result?.toString()
+            notes += "服务端返回 regId=$regId"
+
+            if (regId.isNullOrBlank() || regId == "null") {
+                return ServiceResult("服务端拒绝了注册（${notes.joinToString("，")}）", false)
+            }
+
+            // 关键：必须把 regId 写回 AudioPolicy。不写的话 mStatus 停在 UNREGISTERED，
+            // AudioPolicy.policyReadyToUse() 为 false，createAudioTrackSource() 一定返回 null，
+            // 注入轨永远拿不到 —— 这正是上一版 injectTrack=missing 的原因。
+            val applied = runCatching {
+                val method = policyObj.javaClass.declaredMethods.firstOrNull {
+                    it.name == "setRegistration" && it.parameterTypes.size == 1 &&
+                        it.parameterTypes[0] == String::class.java
+                } ?: policyObj.javaClass.getDeclaredMethod("setRegistration", String::class.java)
+                method.isAccessible = true
+                method.invoke(policyObj, regId)
+                true
+            }.getOrElse {
+                notes += "setRegistration 失败：${describe(it)}"
+                false
+            }
+            notes += if (applied) "regId 已写回 AudioPolicy" else "regId 没写回 AudioPolicy（注入轨可能拿不到）"
+
+            return ServiceResult(notes.joinToString("，"), applied)
+        } catch (e: Throwable) {
+            return ServiceResult("失败：${describe(e)}（${notes.joinToString("，")}）", false)
+        }
+    }
+
+    /** 路线 B 的结果。 */
+    private data class ServiceResult(val note: String, val ok: Boolean)
+
+    /** 按名字调用一个无参方法，取不到就返回 null。 */
+    private fun invoke(target: Any, name: String): Any? {
+        val method = runCatching { target.javaClass.getDeclaredMethod(name) }.getOrNull()
+            ?: target.javaClass.declaredMethods.firstOrNull {
+                it.name == name && it.parameterTypes.isEmpty()
+            }
+            ?: return null
+        return runCatching {
+            method.isAccessible = true
+            method.invoke(target)
+        }.getOrNull()
+    }
+
+    /**
+    * 取 MediaProjection 底层的 IMediaProjection 令牌。
+    *
+    * 三条路：① getProjection() 方法；② 按名字扫 declaredMethods；
+    * ③ 直接读 mProjection 字段（字段不受方法级的隐藏 API 限制）。
+    */
+    private fun projectionToken(projection: MediaProjection): Any? {
+        val method = runCatching { projection.javaClass.getDeclaredMethod("getProjection") }.getOrNull()
+            ?: projection.javaClass.declaredMethods.firstOrNull { it.name == "getProjection" }
+            ?: projection.javaClass.methods.firstOrNull { it.name == "getProjection" }
+        if (method != null) {
+            val value = runCatching {
+                method.isAccessible = true
+                method.invoke(projection)
+            }.getOrNull()
+            if (value != null) return value
+            log("MediaProjection.getProjection() 调用失败，改读 mProjection 字段")
+        }
+        return runCatching {
+            val field = MediaProjection::class.java.getDeclaredField("mProjection")
+            field.isAccessible = true
+            field.get(projection)
+        }.getOrElse {
+            log("取 IMediaProjection 令牌全失败：${describe(it)}")
+            null
+        }
+    }
 
     /** Grabs the IAudioService proxy. */
     private fun audioService(): Any? = runCatching {
