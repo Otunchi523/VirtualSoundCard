@@ -89,6 +89,13 @@
             android:text="@string/opt_publish_media" />
 
         <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swConcurrentCapture"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="@string/opt_concurrent_capture" />
+
+        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/swShellInjector"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
