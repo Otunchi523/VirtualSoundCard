@@ -24,6 +24,7 @@ import com.vsoundcard.app.audio.DeviceLister
 import com.vsoundcard.app.audio.HiddenApiExemption
 import com.vsoundcard.app.media.ProjectionActivity
 import com.vsoundcard.app.service.CaptureService
+import com.vsoundcard.app.shell.AdbInjectorClient
 import com.vsoundcard.app.shell.ShizukuBridge
 import com.vsoundcard.app.shell.ShizukuInstaller
 import com.vsoundcard.app.databinding.ActivityMainBinding
@@ -41,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private val logs = ArrayDeque<String>()
     /** Shizuku 提醒本次会话只弹一次（用户点「仍然继续」后不再打扰）。 */
     private var shizukuHintShown = false
+    /** 电脑上用 adb 拉起的注入器守护进程是否在 127.0.0.1:19120 上。 */
+    private var adbInjectorReachable = false
     private var updatingUi = false
     private var monitorDevices: List<AudioDeviceInfo> = emptyList()
     private var micDevices: List<AudioDeviceInfo> = emptyList()
@@ -111,6 +114,7 @@ class MainActivity : AppCompatActivity() {
         renderStatus()
         renderDevices()
         renderShizuku()
+        probeAdbInjector()
         renderScenario()
         maybeOfferShizukuInstall()
 
@@ -521,6 +525,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnShizukuCommand.setOnClickListener {
             ShizukuInstaller.copyStartCommand(this, ::appendLog)
         }
+        binding.btnAdbProbe.setOnClickListener { probeAdbInjector() }
     }
 
     // ------------------------------------------------------------------ actions
@@ -537,7 +542,7 @@ class MainActivity : AppCompatActivity() {
         // 直播场景的虚拟麦克风靠 Shizuku 注入器；服务没跑起来的话必须先提示，
         // 否则用户会一直看到「直播间没声音」却不知道差在哪一步。
         if (EngineConfig.isLiveScenario(config.scenario) && config.useShellInjector &&
-            !shizuku.isReady && !shizukuHintShown
+            !shizuku.isReady && !adbInjectorReachable && !shizukuHintShown
         ) {
             shizukuHintShown = true
             androidx.appcompat.app.AlertDialog.Builder(this)
@@ -716,7 +721,7 @@ class MainActivity : AppCompatActivity() {
                     if (status.injectorActive) {
                         "运行中（直播伴侣会听到处理后的声音）"
                     } else if (EngineConfig.isLiveScenario(config.scenario) && config.useShellInjector) {
-                        "未运行 —— ${shizuku.stateLabel()}；不启动 Shizuku 虚拟麦克风就用不了"
+                        "未运行 —— 先在电脑上跑 tools\\start_injector.ps1（ADB 注入器），或把 Shizuku 服务启动起来"
                     } else {
                         "未运行"
                     }
@@ -759,6 +764,33 @@ class MainActivity : AppCompatActivity() {
         if (rms <= 1e-5f) return -60f
         val db = 20f * kotlin.math.log10(rms)
         return maxOf(-60f, minOf(0f, db))
+    }
+
+    /**
+     * 探测电脑上用 adb 拉起的注入器守护进程（127.0.0.1:19120）。
+     *
+     * 它和 Shizuku 注册的是同一个 AOSP injector 混音，但不需要 Shizuku 服务，
+     * 只需要一条 adb 命令，手机重启前一直有效。
+     */
+    private fun probeAdbInjector() {
+        Thread({
+            val status = AdbInjectorClient.probe { }
+            runOnUiThread {
+                adbInjectorReachable = status != null
+                binding.tvAdbInjector.text = if (status != null) {
+                    getString(R.string.adb_injector_ready, status.address)
+                } else {
+                    getString(R.string.adb_injector_missing)
+                }
+                appendLog(
+                    if (status != null) {
+                        "ADB 注入器在线：addr=" + status.address
+                    } else {
+                        "ADB 注入器未连接（先在电脑上跑 tools\\start_injector.ps1）"
+                    }
+                )
+            }
+        }, "vsc-adb-probe").apply { isDaemon = true }.start()
     }
 
     private fun renderShizuku() {
