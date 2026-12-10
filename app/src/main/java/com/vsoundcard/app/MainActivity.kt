@@ -364,6 +364,20 @@ class MainActivity : AppCompatActivity() {
             if (status.micActive && status.micRms < 0.01f) {
                 appendLog("⚠️ 麦克风电平几乎为 0：要么麦克风被别的 App 抢了，要么采集设备选错，要么前置增益太小。")
             }
+            // USB 声卡是这条链的关键一环：显式选它，我们占 USB 麦，直播伴侣用内置麦，互不抢。
+            if (config.micDeviceId == EngineConfig.DEVICE_AUTO) {
+                val usb = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull {
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                }
+                if (usb != null) {
+                    appendLog(
+                        "⚠️ 检测到 USB 声卡「${usb.productName}」(id=${usb.id})，但「采集麦克风设备」还是「自动」→ " +
+                            "会去抢手机内置麦，和直播伴侣抢同一个麦（电平 -60 dBFS 就是这么来的）。" +
+                            "请把「采集麦克风设备」显式选成这个 USB 声卡。"
+                    )
+                }
+            }
             val router = CaptureRouter(audioManager, ::appendLog)
             router.report(status.virtualDeviceId, status.micActive)
                 .lineSequence().forEach { appendLog(it.trimEnd()) }
