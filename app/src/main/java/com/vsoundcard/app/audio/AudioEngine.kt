@@ -123,6 +123,7 @@ class AudioEngine(
         this.shellSystemStream = sources.shellSystemStream
 
         sampleRate = RATE
+        if (config.allowConcurrentCapture) enableConcurrentCapture()
         micRecord = createMicRecord(sampleRate)
         val micOkAt48k = micRecord != null
 
@@ -527,8 +528,10 @@ class AudioEngine(
         // CAMCORDER 不在集合里，且关掉 AGC/AEC，正好是我们要的原声。
         val live = EngineConfig.isLiveScenario(config.scenario)
         val source = when {
-            live -> MediaRecorder.AudioSource.CAMCORDER
-            config.useBusAsCommunicationDevice -> MediaRecorder.AudioSource.MIC
+            // shell 注入器的规则里含 MIC，用 CAMCORDER 才不会被自己顶替
+            live && config.useShellInjector -> MediaRecorder.AudioSource.CAMCORDER
+            // 其它情况用普通 MIC：没有 AEC/NS，外接声卡电平更足
+            live || config.useBusAsCommunicationDevice -> MediaRecorder.AudioSource.MIC
             else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
         }
         fun open(candidate: Int): AudioRecord? = try {
@@ -912,6 +915,26 @@ class AudioEngine(
         val read = ring.read(dst, count)
         if (read < count) java.util.Arrays.fill(dst, read, count, 0f)
         return read
+    }
+
+    /**
+     * 允许别的 App 和我们同时用麦克风。
+     *
+     * 这是「麦克风被抢占」的解药：`AudioManager.setConcurrentCaptureEnabled(true)`
+     * 是 @hide，但属于灰名单，反射能调。不开的话，麦克风是独占资源，
+     * 直播伴侣只能录到静音（它会弹「麦克风被抢占，请关闭其他麦克风应用」）。
+     */
+    private fun enableConcurrentCapture() {
+        runCatching {
+            val method = AudioManager::class.java
+                .getDeclaredMethod("setConcurrentCaptureEnabled", Boolean::class.javaPrimitiveType)
+            method.isAccessible = true
+            method.invoke(audioManager, true)
+        }.onSuccess {
+            log("已允许其它 App 同时使用麦克风（并发采集），直播伴侣不会再被挡")
+        }.onFailure {
+            log("开启并发采集失败：${it.javaClass.simpleName}: ${it.message}")
+        }
     }
 
     private fun fail(message: String) {
