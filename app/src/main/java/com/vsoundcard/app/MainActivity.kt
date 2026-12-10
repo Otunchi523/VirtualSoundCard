@@ -390,6 +390,41 @@ class MainActivity : AppCompatActivity() {
             appendLog("体检完成")
         }
 
+        binding.btnUsbPreset.setOnClickListener {
+            val usb = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+            }
+            if (usb == null) {
+                appendLog("一键预设：没找到 USB 声卡（输入设备里没有 USB 设备），先确认声卡插好")
+                toast(getString(R.string.error_no_usb_audio))
+                return@setOnClickListener
+            }
+            config = config.copy(
+                captureMic = true,
+                micDeviceId = usb.id,
+                monitorDeviceId = EngineConfig.DEVICE_AUTO,
+                speakerOutput = true,
+                monitorEnabled = false,
+                publishToBus = true,
+                publishAsMediaUsage = true,
+                useShellInjector = false,
+                globalMicMute = false,
+                micPreGainDb = maxOf(config.micPreGainDb, 15f)
+            )
+            pushConfig()
+            renderRouting()
+            renderDevices()
+            appendLog(
+                "已套用「USB 声卡直连」：采集=${usb.productName}(id=${usb.id})，输出=手机内置扬声器，" +
+                    "注入器已关（不需要 Shizuku），前置增益=${config.micPreGainDb}dB"
+            )
+            appendLog(
+                "接下来：先点「启动虚拟声卡」，看状态栏麦克风电平能不能到 -40 dBFS 左右；" +
+                    "然后再去伴侣开播 —— 伴侣继续用手机内置麦，和我们各占一个麦克风，不会再互相抢"
+            )
+        }
         binding.btnCompliantPreset.setOnClickListener {
             // 平台合规档：去掉 25/75Hz 背景音（机器音容易被判成非语言），
             // 限幅留 1 dB 余量，门限略提高让底噪更干净，并掺入公共分量保单声道可听。
