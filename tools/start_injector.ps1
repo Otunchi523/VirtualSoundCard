@@ -21,6 +21,16 @@ $helper = 'com.vsoundcard.app.shell.ShellAudioMain'
 $logFile = '/data/local/tmp/vsc-daemon.log'
 $NL = [char]10
 
+# 直接运行 .ps1 时窗口会一闪而过；.bat 会设 VSC_NO_PAUSE 跳过这一段。
+function Finish {
+    param([int]$Code)
+    if (-not $env:VSC_NO_PAUSE) {
+        Write-Host ""
+        Read-Host "按回车键关闭窗口" | Out-Null
+    }
+    exit $Code
+}
+
 function Resolve-Adb {
     param([string]$Explicit)
     if ($Explicit -and (Test-Path $Explicit)) { return (Resolve-Path $Explicit).Path }
@@ -136,4 +146,4 @@ if ($log -match 'registerAudioPolicy failed') {
 } elseif (-not $log) {
     Write-Host '· 日志是空的：app_process 没起来，确认手机上的 App 是 2.5.0 及以上，并重试。' -ForegroundColor Yellow
 }
-exit 1
+Finish 1
