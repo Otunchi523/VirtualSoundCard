@@ -40,6 +40,7 @@ object Bridge {
     private const val EXTRA_PUBLISH_MEDIA = "cfg_publish_media"
     private const val EXTRA_GLOBAL_MIC_MUTE = "cfg_global_mic_mute"
     private const val EXTRA_SHELL_INJECTOR = "cfg_shell_injector"
+    private const val EXTRA_ADB_INJECTOR = "cfg_adb_injector"
     private const val EXTRA_CONCURRENT_CAPTURE = "cfg_concurrent_capture"
 
     private const val ST_RUNNING = "st_running"
@@ -85,6 +86,7 @@ object Bridge {
         putExtra(EXTRA_PUBLISH_MEDIA, config.publishAsMediaUsage)
         putExtra(EXTRA_GLOBAL_MIC_MUTE, config.globalMicMute)
         putExtra(EXTRA_SHELL_INJECTOR, config.useShellInjector)
+        putExtra(EXTRA_ADB_INJECTOR, config.useAdbInjector)
         putExtra(EXTRA_CONCURRENT_CAPTURE, config.allowConcurrentCapture)
     }
 
@@ -110,6 +112,7 @@ object Bridge {
         publishAsMediaUsage = intent.getBooleanExtra(EXTRA_PUBLISH_MEDIA, false),
         globalMicMute = intent.getBooleanExtra(EXTRA_GLOBAL_MIC_MUTE, false),
         useShellInjector = intent.getBooleanExtra(EXTRA_SHELL_INJECTOR, true),
+        useAdbInjector = intent.getBooleanExtra(EXTRA_ADB_INJECTOR, true),
         allowConcurrentCapture = intent.getBooleanExtra(EXTRA_CONCURRENT_CAPTURE, true),
     )
 
