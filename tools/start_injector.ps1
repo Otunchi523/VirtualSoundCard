@@ -1,4 +1,4 @@
-# 在手机上以 shell（adb，uid 2000）身份拉起「虚拟麦克风注入器」守护进程。
+﻿# 在手机上以 shell（adb，uid 2000）身份拉起「虚拟麦克风注入器」守护进程。
 #
 # 不需要 root，也不需要 Shizuku：只要手机开了「USB 调试」并用数据线连到这台电脑。
 # 守护进程会注册 AOSP 的 injector 混音（替换录音源），然后在 127.0.0.1:19120 上等本 App 连接；
@@ -8,6 +8,7 @@
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File tools\start_injector.ps1
 #   powershell -ExecutionPolicy Bypass -File tools\start_injector.ps1 -Stop
+#   powershell -ExecutionPolicy Bypass -File tools\start_injector.ps1 -Adb D:\path\adb.exe
 param(
     [string]$Adb = "",
     [string]$Serial = "",
@@ -28,6 +29,7 @@ function Resolve-Adb {
     $candidates = @(
         (Join-Path $PSScriptRoot '..\..\toolchain\sdk\platform-tools\adb.exe'),
         (Join-Path $PSScriptRoot '..\toolchain\sdk\platform-tools\adb.exe'),
+        (Join-Path $env:USERPROFILE 'Documents\MiniMax\xn\toolchain\sdk\platform-tools\adb.exe'),
         (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
     )
     foreach ($candidate in $candidates) {
@@ -38,9 +40,12 @@ function Resolve-Adb {
 
 $adbPath = Resolve-Adb -Explicit $Adb
 if (-not $adbPath) {
-    Write-Host '找不到 adb。请用 -Adb 指定 adb.exe 的完整路径，或安装 Android platform-tools。' -ForegroundColor Red
+    Write-Host '找不到 adb。' -ForegroundColor Red
+    Write-Host '请用 -Adb 指定 adb.exe 的完整路径，例如：' -ForegroundColor Yellow
+    Write-Host '  powershell -ExecutionPolicy Bypass -File start_injector.ps1 -Adb C:\path\to\adb.exe' -ForegroundColor Yellow
     exit 1
 }
+Write-Host "adb: $adbPath"
 
 $adbArgs = @()
 if ($Serial) { $adbArgs += @('-s', $Serial) }
@@ -57,13 +62,12 @@ if ($Stop) {
 }
 
 # 1) 设备
-Invoke-Adb @('devices') | Out-Null
 $devices = & $adbPath @adbArgs devices
 $lines = $devices | Where-Object { $_ -match 'device$' -and $_ -notmatch 'List of devices' }
 if (-not $lines) {
     Write-Host '没有检测到已授权的设备。' -ForegroundColor Red
     Write-Host '请确认：数据线已插好；手机「开发者选项 → USB 调试」已打开；' -ForegroundColor Yellow
-    Write-Host '手机上弹出的「允许 USB 调试」点了「允许」。' -ForegroundColor Yellow
+    Write-Host '手机上弹出的「允许 USB 调试」点了「允许」（必要时勾选「一律允许」）。' -ForegroundColor Yellow
     Write-Host ""
     Write-Host ($devices -join $NL)
     exit 1
@@ -81,7 +85,7 @@ if (-not $apk) {
     $apk = ($pathOutput -split $NL | Where-Object { $_ -match '^package:' } | Select-Object -First 1)
 }
 if (-not $apk) {
-    Write-Host "手机上没有安装 $package，请先装上本 App。" -ForegroundColor Red
+    Write-Host "手机上没有安装 $package，请先装上本 App（2.5.0 及以上）。" -ForegroundColor Red
     exit 1
 }
 $apk = ($apk -replace '^package:', '').Trim()
@@ -104,9 +108,13 @@ Start-Sleep -Milliseconds 500
 # 5) 拉起
 $startCommand = "CLASSPATH=$apk nohup /system/bin/app_process / $helper daemon $uid > $logFile 2>&1 &"
 Invoke-Adb @("shell", $startCommand) | Out-Null
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds 4
 
 $log = (Invoke-Adb @("shell", "cat $logFile")) -join $NL
+if (-not $log) {
+    Start-Sleep -Seconds 3
+    $log = (Invoke-Adb @("shell", "cat $logFile")) -join $NL
+}
 Write-Host ""
 Write-Host '---- 守护进程日志 ----'
 Write-Host $log
