@@ -191,6 +191,18 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+        binding.swConcurrentCapture.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            config = config.copy(allowConcurrentCapture = checked)
+            pushConfig()
+            appendLog(
+                if (checked) {
+                    "已允许并发采集：直播伴侣可以和我们同时用麦克风（下次启动服务时生效）"
+                } else {
+                    "已关闭并发采集：直播伴侣会因麦克风被抢占而没有声音"
+                }
+            )
+        }
         binding.swShellInjector.setOnCheckedChangeListener { _, checked ->
             if (updatingUi) return@setOnCheckedChangeListener
             config = config.copy(useShellInjector = checked)
@@ -566,6 +578,7 @@ class MainActivity : AppCompatActivity() {
         binding.swPublishMedia.isChecked = config.publishAsMediaUsage
         binding.swGlobalMicMute.isChecked = config.globalMicMute
         binding.swShellInjector.isChecked = config.useShellInjector
+        binding.swConcurrentCapture.isChecked = config.allowConcurrentCapture
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swShellCapture.isChecked = config.useShellCapture
@@ -672,6 +685,7 @@ class MainActivity : AppCompatActivity() {
         binding.swPublishMedia.isChecked = config.publishAsMediaUsage
         binding.swGlobalMicMute.isChecked = config.globalMicMute
         binding.swShellInjector.isChecked = config.useShellInjector
+        binding.swConcurrentCapture.isChecked = config.allowConcurrentCapture
         binding.swMonitor.isChecked = config.monitorEnabled
         binding.swPitch.isChecked = config.pitchEnabled
         binding.swBusAsCommDevice.isChecked = config.useBusAsCommunicationDevice
