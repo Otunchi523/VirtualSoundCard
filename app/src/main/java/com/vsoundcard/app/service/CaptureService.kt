@@ -29,6 +29,7 @@ import com.vsoundcard.app.audio.VirtualDeviceRegistrar
 import com.vsoundcard.app.audio.CaptureRouter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import com.vsoundcard.app.shell.AdbInjectorClient
 import com.vsoundcard.app.shell.ShizukuBridge
 import rikka.shizuku.ShizukuRemoteProcess
 import java.io.InputStream
@@ -65,6 +66,7 @@ class CaptureService : Service() {
     private var shellCapture: ShizukuRemoteProcess? = null
     private var shellInjection: ShizukuRemoteProcess? = null
     private var shellInjector: ShizukuRemoteProcess? = null
+    private var adbInjector: AdbInjectorClient? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -247,7 +249,7 @@ class CaptureService : Service() {
             }
         }
 
-        val injectorSink: OutputStream? = shellInjector?.outputStream
+        val injectorSink: OutputStream? = adbInjector?.outputStream ?: shellInjector?.outputStream
         return EngineSources(
             projection = token,
             shellSystemStream = shellStream,
@@ -270,8 +272,27 @@ class CaptureService : Service() {
             appendLog("虚拟麦克风注入器：按设置跳过")
             return
         }
+
+        // ① ADB 守护进程：电脑上用 adb 以 shell 身份拉起，不需要 Shizuku。
+        if (config.useAdbInjector) {
+            val client = AdbInjectorClient(::appendLog)
+            val status = client.connect()
+            if (status != null) {
+                adbInjector = client
+                engine.setInjectorInfo(active = true, excludesSelf = status.excludesSelf)
+                appendLog(
+                    "虚拟麦克风注入器已连接（ADB 守护进程，addr=" + status.address +
+                        "，排除本 App uid=" + status.excludesSelf + "）：" +
+                        "直播伴侣等 VOICE_COMMUNICATION/MIC 采集者会听到我们处理后的声音"
+                )
+                return
+            }
+            appendLog("ADB 注入器没连上（127.0.0.1:19120 没有守护进程）→ 改试 Shizuku")
+        }
+
+        // ② Shizuku
         if (!shizuku.isReady) {
-            appendLog("虚拟麦克风注入器未启动：Shizuku 没就绪（${shizuku.stateLabel()}）")
+            appendLog("虚拟麦克风注入器未启动：Shizuku 没就绪（" + shizuku.stateLabel() + "）")
             return
         }
         val process = shizuku.startShellInjector()
@@ -280,7 +301,7 @@ class CaptureService : Service() {
             return
         }
         shellInjector = process
-        engine.setInjectorActive(true)
+        engine.setInjectorInfo(active = true, excludesSelf = false)
         appendLog("虚拟麦克风注入器已启动：直播伴侣等 VOICE_COMMUNICATION 采集者会听到我们处理后的声音")
         // shell 进程把状态写在 stderr，把它转进我们的日志，方便定位。
         Thread({
@@ -308,7 +329,9 @@ class CaptureService : Service() {
         shellInjection = null
         runCatching { shellInjector?.destroy() }
         shellInjector = null
-        engine.setInjectorActive(false)
+        runCatching { adbInjector?.close() }
+        adbInjector = null
+        engine.setInjectorInfo(active = false, excludesSelf = false)
         projection?.let { runCatching { it.unregisterCallback(projectionCallback) } }
         projection = null
         publishStatus()
