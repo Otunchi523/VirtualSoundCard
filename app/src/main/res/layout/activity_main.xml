@@ -425,6 +425,12 @@
             android:text="@string/action_self_check" />
 
         <Button
+            android:id="@+id/btnUsbPreset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_usb_preset" />
+
+        <Button
             android:id="@+id/btnCompliantPreset"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
