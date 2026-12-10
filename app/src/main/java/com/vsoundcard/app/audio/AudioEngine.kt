@@ -531,9 +531,9 @@ class AudioEngine(
             config.useBusAsCommunicationDevice -> MediaRecorder.AudioSource.MIC
             else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
         }
-        return try {
+        fun open(candidate: Int): AudioRecord? = try {
             val record = AudioRecord.Builder()
-                .setAudioSource(source)
+                .setAudioSource(candidate)
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -544,18 +544,27 @@ class AudioEngine(
                 .setBufferSizeInBytes(min * 4)
                 .build()
                 .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
-                ?: run {
-                    log("麦克风初始化失败")
-                    null
-                }
             if (record != null) {
                 applyMicDevice(record)
+            } else {
+                log("麦克风初始化失败（source=$candidate）")
             }
             record
         } catch (e: Exception) {
-            log("麦克风打开异常: ${e.message}")
+            log("麦克风打开异常(source=$candidate): ${e.message}")
             null
         }
+
+        // CAMCORDER 有些 USB 声卡打不开，退回普通 MIC 再试一次。
+        val record = open(source)
+        if (record != null) {
+            return record
+        }
+        if (source != MediaRecorder.AudioSource.MIC) {
+            log("换用普通 MIC 再试一次")
+            return open(MediaRecorder.AudioSource.MIC)
+        }
+        return null
     }
 
     /** 把录音绑定到用户指定的麦克风设备（外接 USB 声卡 / 内置麦）。 */
