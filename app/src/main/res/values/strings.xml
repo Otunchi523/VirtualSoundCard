@@ -49,6 +49,10 @@
     <string name="section_scenario">直播场景</string>
     <string name="section_v2">V2 直播链路参数</string>
     <string name="section_recording">录音</string>
+    <string name="section_adb_injector">ADB 注入器（免 Shizuku，电脑一条命令）</string>
+    <string name="action_adb_probe">检测 ADB 注入器</string>
+    <string name="adb_injector_ready">已连接（addr=%1$s）—— 启动虚拟声卡后，直播伴侣听到的就是处理后的声音</string>
+    <string name="adb_injector_missing">未连接：手机开「USB 调试」并用数据线连电脑，然后在电脑上运行 tools\\start_injector.ps1（或双击 start_injector.bat），再点下面的按钮检测。</string>
     <string name="section_shizuku">Shizuku 增强（免 root 的 shell 权限）</string>
     <string name="section_log">运行日志</string>
     <string name="section_about">能力边界</string>
@@ -58,7 +62,7 @@
     <string name="opt_publish_bus">发布到虚拟总线 REMOTE_SUBMIX</string>
     <string name="opt_publish_media">发布时用 USAGE_MEDIA（进内录混音，输入型声卡里才有声音）</string>
     <string name="dialog_shizuku_needed_title">虚拟麦克风需要 Shizuku</string>
-    <string name="dialog_shizuku_needed_message">直播场景要用「虚拟麦克风注入器」把处理后的声音顶替直播伴侣的麦克风，这一步靠 Shizuku 的 shell 权限完成。\n\nShizuku 服务现在没有运行，二选一：\n\n【A】启动 Shizuku（推荐，一次搞定）\n• 设置 → 系统和更新 → 开发人员选项 → 打开「无线调试」→ 用手机上的 Shizuku 按提示配对启动；\n• 没有无线调试：用数据线连电脑，在电脑终端执行本 App「复制无线调试启动命令」里那条命令；\n• 回到本 App 点「请求 Shizuku 授权」，再重新启动虚拟声卡。\n\n【B】你有 USB 声卡？直接关掉上面的「用 Shizuku 虚拟麦克风」开关\n• 本 App「采集麦克风设备」选 USB 声卡、「监听设备」选该声卡的输出（内放/MONITOR）；\n• 直播伴侣里也要选同一个 USB 麦克风，这样它采到的是你声卡的输入。\n\n不启动也能继续，但直播伴侣会继续用系统麦克风，房间里的声音会直接进直播间。</string>
+    <string name="dialog_shizuku_needed_message">直播场景要把处理后的声音顶替成直播伴侣的麦克风，这一步必须以 shell（adb）身份注册注入器，普通安装做不到。现在两条路：\n\n【A】ADB 注入器（推荐，不需要 Shizuku）\n• 用数据线把手机连到电脑，手机打开「USB 调试」；\n• 在电脑上运行 tools\\start_injector.ps1（或双击 start_injector.bat）；\n• 回到本 App 点「检测 ADB 注入器」，显示「已连接」后重新启动虚拟声卡。\n\n【B】Shizuku\n• 设置 → 系统和更新 → 开发人员选项 → 打开「无线调试」→ 用 Shizuku 按提示配对启动；\n• 回到本 App 点「请求 Shizuku 授权」，再重新启动虚拟声卡。\n\n不启动也能继续，但直播伴侣会继续用系统麦克风，房间里的声音会直接进直播间。</string>
     <string name="action_continue_anyway">仍然继续</string>
     <string name="error_shizuku_open">无法打开 Shizuku，请手动启动它</string>
     <string name="opt_shell_injector">用 Shizuku 虚拟麦克风（注入器）。关掉＝改用 USB 声卡硬件内放 / 扬声器外放，不再需要 Shizuku</string>
