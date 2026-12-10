@@ -118,7 +118,9 @@
     <string name="action_reset_v2">恢复默认 V2 参数</string>
     <string name="action_install_shizuku">安装内置 Shizuku v13.6.0</string>
     <string name="action_download_shizuku">在线下载最新版 Shizuku</string>
+    <string name="action_usb_preset">一键配好直播链路（USB 声卡直连，不用 Shizuku）</string>
     <string name="action_open_shizuku">打开 Shizuku 启动服务</string>
+    <string name="error_no_usb_audio">没找到 USB 声卡，请确认声卡已插好并被系统识别</string>
     <string name="action_shizuku_command">复制无线调试启动命令</string>
     <string name="action_list_devices">列出所有音频输入/输出设备</string>
 
