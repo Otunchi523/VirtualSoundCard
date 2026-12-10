@@ -29,6 +29,7 @@ object Prefs {
     private const val KEY_PUBLISH_MEDIA = "publish_media"
     private const val KEY_GLOBAL_MIC_MUTE = "global_mic_mute"
     private const val KEY_SHELL_INJECTOR = "shell_injector"
+    private const val KEY_CONCURRENT_CAPTURE = "concurrent_capture"
 
     private const val KEY_V2_HP = "v2_highpass"
     private const val KEY_V2_VOICE_GAIN = "v2_voice_gain"
@@ -71,6 +72,7 @@ object Prefs {
             publishAsMediaUsage = prefs.getBoolean(KEY_PUBLISH_MEDIA, false),
             globalMicMute = prefs.getBoolean(KEY_GLOBAL_MIC_MUTE, false),
             useShellInjector = prefs.getBoolean(KEY_SHELL_INJECTOR, true),
+            allowConcurrentCapture = prefs.getBoolean(KEY_CONCURRENT_CAPTURE, true),
         )
     }
 
@@ -96,6 +98,7 @@ object Prefs {
             .putBoolean(KEY_PUBLISH_MEDIA, config.publishAsMediaUsage)
             .putBoolean(KEY_GLOBAL_MIC_MUTE, config.globalMicMute)
             .putBoolean(KEY_SHELL_INJECTOR, config.useShellInjector)
+            .putBoolean(KEY_CONCURRENT_CAPTURE, config.allowConcurrentCapture)
             .apply()
     }
 
