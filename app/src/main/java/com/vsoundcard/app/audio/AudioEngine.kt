@@ -63,6 +63,8 @@ class AudioEngine(
         const val FALLBACK_RATE = 44100
         private const val TAG = "VirtualSoundCard"
         private const val NO_DEVICE = -1
+        /** 原始麦克风电平低于这个值（≈ -70 dBFS）就当数字静音。 */
+        private const val SILENCE_RMS = 0.0003f
     }
 
     @Volatile
@@ -87,6 +89,12 @@ class AudioEngine(
     private var shellSystemStream: java.io.InputStream? = null
     private var uplinkSink: java.io.OutputStream? = null
     private var injectorSink: java.io.OutputStream? = null
+
+    /** 注入器能不能按 uid 排除我们自己的采集（不能的话采集源必须避开它顶替的预设）。 */
+    @Volatile
+    private var injectorExcludesSelf = false
+    private var silentSince = 0L
+    private var silenceWarned = false
 
     private val micRing = PcmRingBuffer(1 shl 12)
     private val sysRing = PcmRingBuffer(1 shl 13)
@@ -121,6 +129,8 @@ class AudioEngine(
         this.uplinkSink = sources.uplinkSink
         this.injectorSink = sources.injectorSink
         this.shellSystemStream = sources.shellSystemStream
+        silentSince = 0L
+        silenceWarned = false
 
         sampleRate = RATE
         if (config.allowConcurrentCapture) enableConcurrentCapture()
@@ -275,6 +285,15 @@ class AudioEngine(
 
     /** 虚拟麦克风注入器是否在跑。 */
     fun setInjectorActive(active: Boolean) {
+        setInjectorInfo(active, injectorExcludesSelf)
+    }
+
+    /**
+     * 注入器的状态。[excludesSelf] 表示守护进程把本 App 的 uid 排除在注入之外；
+     * 否则我们自己的采集源必须避开它顶替的预设（见 [createMicRecord]）。
+     */
+    fun setInjectorInfo(active: Boolean, excludesSelf: Boolean) {
+        injectorExcludesSelf = excludesSelf
         updateStatus(status.copy(injectorActive = active))
     }
 
@@ -527,9 +546,13 @@ class AudioEngine(
         // 否则我们自己也会被顶替 → 采到注入的音频 → 自激。
         // CAMCORDER 不在集合里，且关掉 AGC/AEC，正好是我们要的原声。
         val live = EngineConfig.isLiveScenario(config.scenario)
+        // 注入器在跑的时候，我们自己的采集源**不能**落在它顶替的预设里
+        // （VOICE_COMMUNICATION / MIC / DEFAULT / VOICE_RECOGNITION），
+        // 否则我们自己采到的就是注入出去的声音 → 自激。
+        // 只有守护进程把本 App 的 uid 排除掉时，MIC 才安全。
+        val mustAvoidInjector = status.injectorActive && !injectorExcludesSelf
         val source = when {
-            // shell 注入器的规则里含 MIC，用 CAMCORDER 才不会被自己顶替
-            live && config.useShellInjector -> MediaRecorder.AudioSource.CAMCORDER
+            mustAvoidInjector -> MediaRecorder.AudioSource.CAMCORDER
             // 其它情况用普通 MIC：没有 AEC/NS，外接声卡电平更足
             live || config.useBusAsCommunicationDevice -> MediaRecorder.AudioSource.MIC
             else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
@@ -558,12 +581,16 @@ class AudioEngine(
             null
         }
 
-        // CAMCORDER 有些 USB 声卡打不开，退回普通 MIC 再试一次。
         val record = open(source)
         if (record != null) {
             return record
         }
         if (source != MediaRecorder.AudioSource.MIC) {
+            if (mustAvoidInjector) {
+                // 退到 MIC 会被注入器顶替成我们自己的输出，形成自激，宁可不要这一路。
+                log("注入器在跑且不能用 MIC 采集（会自激）：CAMCORDER 打不开，麦克风这一路先放弃")
+                return null
+            }
             log("换用普通 MIC 再试一次")
             return open(MediaRecorder.AudioSource.MIC)
         }
@@ -793,6 +820,13 @@ class AudioEngine(
             }
 
             var mic = micBuf
+            if (micReady) {
+                // 原始电平（前置增益之前）：长期低于 -70 dBFS 就是数字静音，
+                // 这不是增益能救的，得去查麦克风本身。
+                var rawSum = 0f
+                for (i in 0 until CHUNK) rawSum += micBuf[i] * micBuf[i]
+                silenceWatch(sqrt(rawSum / CHUNK))
+            }
             if (config.micPreGainDb != 0f && micReady) {
                 // 前置增益：必须在 V2 噪声门之前，否则低电平的人声会被整段压成噪声
                 val preGain = 10f.pow(config.micPreGainDb / 20f)
@@ -900,6 +934,30 @@ class AudioEngine(
                 )
             }
         }
+    }
+
+    /**
+     * 麦克风原始电平连续 3 秒低于 -70 dBFS ＝ 输入是数字静音。
+     *
+     * 这时候问题不在处理链上：把采集设备、USB 声卡的麦克风旋钮和插孔查一遍。
+     */
+    private fun silenceWatch(rawRms: Float) {
+        if (rawRms >= SILENCE_RMS) {
+            silentSince = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (silentSince == 0L) {
+            silentSince = now
+            return
+        }
+        if (silenceWarned || now - silentSince < 3000L) return
+        silenceWarned = true
+        val db = 20f * kotlin.math.log10(rawRms.coerceAtLeast(1e-6f))
+        log(
+            "⚠ 麦克风输入是数字静音（原始电平 " + String.format(Locale.US, "%.1f", db) + " dBFS）：" +
+                "请检查 USB 声卡的麦克风旋钮/插孔，或把「采集麦克风设备」改回「自动」用内置麦"
+        )
     }
 
     /** Waits until the ring holds [count] samples, or the timeout expires. */
