@@ -63,6 +63,13 @@ data class EngineConfig(
      */
     val useShellInjector: Boolean = true,
     /**
+     * 优先连接「ADB 注入器守护进程」（电脑上用 adb 以 shell 身份拉起，不需要 Shizuku）。
+     *
+     * 守护进程在 127.0.0.1:19120 上等着；连得上就用它，连不上再退回 Shizuku。
+     * 两条路注册的是同一个 AOSP injector 混音，效果完全一样。
+     */
+    val useAdbInjector: Boolean = true,
+    /**
      * 允许其它 App（抖音直播伴侣等）与我们**同时**使用麦克风。
      *
      * Android 的麦克风是独占资源：默认第二个采集者只能拿到静音，直播伴侣就会弹
