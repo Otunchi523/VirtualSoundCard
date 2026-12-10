@@ -62,6 +62,15 @@ data class EngineConfig(
      * 「麦克风权限被抢占」。
      */
     val useShellInjector: Boolean = true,
+    /**
+     * 允许其它 App（抖音直播伴侣等）与我们**同时**使用麦克风。
+     *
+     * Android 的麦克风是独占资源：默认第二个采集者只能拿到静音，直播伴侣就会弹
+     * 「麦克风被抢占，请关闭其他麦克风应用」并且没有声音。
+     * `AudioManager.setConcurrentCaptureEnabled(true)` 就是开这个口子用的
+     * （隐藏 API，灰名单，反射可调）。
+     */
+    val allowConcurrentCapture: Boolean = true,
 ) {
     companion object {
         const val DEVICE_AUTO = -1
