@@ -451,6 +451,22 @@
 
         <TextView
             style="@style/SectionTitle"
+            android:text="@string/section_adb_injector" />
+
+        <TextView
+            android:id="@+id/tvAdbInjector"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnAdbProbe"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_adb_probe" />
+
+        <TextView
+            style="@style/SectionTitle"
             android:text="@string/section_shizuku" />
 
         <TextView
