@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 连本机 127.0.0.1 上的注入器守护进程：没有 INTERNET 权限连 socket 都建不了。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Optional: lets the app ask Shizuku for a shell uid (no root). -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
