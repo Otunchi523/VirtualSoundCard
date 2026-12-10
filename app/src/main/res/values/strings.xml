@@ -118,6 +118,7 @@
     <string name="action_reset_v2">恢复默认 V2 参数</string>
     <string name="action_install_shizuku">安装内置 Shizuku v13.6.0</string>
     <string name="action_download_shizuku">在线下载最新版 Shizuku</string>
+    <string name="opt_concurrent_capture">允许直播伴侣同时用麦克风（并发采集，关掉它就会被「麦克风被抢占」挡）</string>
     <string name="action_usb_preset">一键配好直播链路（USB 声卡直连，不用 Shizuku）</string>
     <string name="action_open_shizuku">打开 Shizuku 启动服务</string>
     <string name="error_no_usb_audio">没找到 USB 声卡，请确认声卡已插好并被系统识别</string>
