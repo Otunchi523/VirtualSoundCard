@@ -53,7 +53,7 @@ if (-not $adbPath) {
     Write-Host '找不到 adb。' -ForegroundColor Red
     Write-Host '请用 -Adb 指定 adb.exe 的完整路径，例如：' -ForegroundColor Yellow
     Write-Host '  powershell -ExecutionPolicy Bypass -File start_injector.ps1 -Adb C:\path\to\adb.exe' -ForegroundColor Yellow
-    exit 1
+    Finish 1
 }
 Write-Host "adb: $adbPath"
 
@@ -68,7 +68,7 @@ function Invoke-Adb {
 if ($Stop) {
     Invoke-Adb @('shell', 'pkill -f "ShellAudioMain daemon"') | Out-Null
     Write-Host '已停止注入器守护进程。' -ForegroundColor Yellow
-    exit 0
+    Finish 0
 }
 
 # 1) 设备
@@ -80,12 +80,12 @@ if (-not $lines) {
     Write-Host '手机上弹出的「允许 USB 调试」点了「允许」（必要时勾选「一律允许」）。' -ForegroundColor Yellow
     Write-Host ""
     Write-Host ($devices -join $NL)
-    exit 1
+    Finish 1
 }
 if (-not $Serial -and @($lines).Count -gt 1) {
     Write-Host '检测到多台设备，请用 -Serial 指定序列号：' -ForegroundColor Yellow
     Write-Host ($lines -join $NL)
-    exit 1
+    Finish 1
 }
 
 # 2) APK 路径
@@ -96,7 +96,7 @@ if (-not $apk) {
 }
 if (-not $apk) {
     Write-Host "手机上没有安装 $package，请先装上本 App（2.5.0 及以上）。" -ForegroundColor Red
-    exit 1
+    Finish 1
 }
 $apk = ($apk -replace '^package:', '').Trim()
 Write-Host "APK: $apk"
@@ -135,7 +135,7 @@ if ($log -match 'VSC-DAEMON ready') {
     Write-Host '注入器已就绪。' -ForegroundColor Green
     Write-Host '下一步：回到手机上的「虚拟声卡」App，点「检测 ADB 注入器」确认显示「已连接」，' -ForegroundColor Green
     Write-Host '然后重新「启动虚拟声卡」，再开抖音直播伴侣。' -ForegroundColor Green
-    exit 0
+    Finish 0
 }
 
 Write-Host '注入器没有起来，看上面的日志：' -ForegroundColor Red
